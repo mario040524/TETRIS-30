@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>테트리스 30</title>
+    <style>
+        body { 
+            background-color: #2c3e50; color: white; display: flex; 
+            align-items: center; justify-content: center; height: 100vh; margin: 0; 
+            font-family: 'Segoe UI', sans-serif; overflow: hidden; user-select: none;
+        }
+        
+        .main-container { display: flex; gap: 40px; align-items: flex-start; }
+        .game-wrapper { display: flex; align-items: flex-start; gap: 20px; position: relative; }
+        .side-panel {
+            background-color: #111; padding: 15px; border: 4px solid #34495e;
+            border-radius: 8px; text-align: center; box-shadow: 0 0 15px rgba(0,0,0,0.5); width: 120px;
+        }
+        h3 { margin-top: 0; margin-bottom: 10px; color: #ecf0f1; font-size: 18px; letter-spacing: 2px; }
+        
+        .canvas-container { position: relative; display: flex; align-items: flex-end; gap: 10px; }
+        
+        .garbage-meter-container {
+            width: 15px; height: 600px; background: #222; border: 2px solid #555;
+            border-radius: 4px; position: relative; overflow: hidden; box-shadow: inset 0 0 10px rgba(0,0,0,0.8);
+        }
+        #garbageMeter {
+            position: absolute; bottom: 0; width: 100%; background: linear-gradient(to top, #e74c3c, #c0392b);
+            height: 0%; transition: height 0.3s ease-out;
+        }
+
+        canvas { background-color: #000; border: 4px solid #ecf0f1; box-shadow: 0 0 20px rgba(0,0,0,0.5); display: block; }
+        #holdBoard, #nextBoard { border: 2px solid #555; box-shadow: none; }
+        
+        .score-display { font-size: 24px; font-weight: bold; color: #f1c40f; margin: 10px 0; }
+        .ko-display { font-size: 28px; font-weight: 900; color: #e74c3c; margin: 5px 0; }
+        .badge-info { font-size: 13px; color: #3498db; font-weight: bold; background: #222; padding: 5px; border-radius: 4px; }
+        
+        #actionText {
+            position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 24px; font-weight: 900; color: #e74c3c; text-shadow: 2px 2px 0 #000, -2px -2px 0 #fff;
+            opacity: 0; transition: opacity 0.5s ease-out, transform 0.5s ease-out; pointer-events: none;
+            white-space: nowrap; z-index: 5; text-align: center; line-height: 1.2;
+        }
+        .show-text { opacity: 1 !important; transform: translate(-50%, -60%) !important; }
+
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85); display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 10; text-align: center;
+        }
+        .overlay h2 { color: #f1c40f; font-size: 32px; margin-bottom: 20px; text-shadow: 2px 2px 4px #000; }
+        .overlay p { font-size: 18px; color: #ecf0f1; margin-bottom: 20px; line-height: 1.5; }
+        .overlay input {
+            padding: 10px; font-size: 18px; border-radius: 4px; border: none; margin-bottom: 20px;
+            text-align: center; font-weight: bold;
+        }
+        .overlay button {
+            padding: 15px 40px; font-size: 24px; font-weight: 900; color: #fff; background-color: #3498db;
+            border: 4px solid #2980b9; border-radius: 8px; cursor: pointer; transition: 0.2s;
+        }
+        .overlay button:hover { background-color: #2980b9; transform: scale(1.05); }
+        .overlay button.start-btn { background-color: #e74c3c; border-color: #c0392b; }
+        .overlay button.start-btn:hover { background-color: #c0392b; }
+
+        #targetDisplay {
+            margin-top: 20px; font-size: 14px; font-weight: bold; color: #e74c3c;
+            background: #222; padding: 10px 5px; border-radius: 5px; border: 1px solid #e74c3c;
+        }
+
+        .enemies-panel {
+            display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px;
+            background: #111; padding: 15px; border: 4px solid #34495e; border-radius: 8px;
+            width: 320px; height: 600px; overflow-y: auto; box-sizing: border-box;
+        }
+        .enemy-wrapper { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+        .enemy-box { width: 50px; height: 100px; background: #000; border: 2px solid #555; position: relative; }
+        .enemy-box.is-target { border-color: #e74c3c; box-shadow: 0 0 10px #e74c3c; }
+        .enemy-box canvas { width: 100%; height: 100%; display: block; }
+        .enemy-id { font-size: 10px; color: #ccc; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50px; }
+    </style>
+</head>
+<body>
+
+    <div class="main-container">
+        <div class="game-wrapper">
+            <div class="side-panel">
+                <h3>HOLD</h3>
+                <canvas id="holdBoard" width="120" height="120"></canvas>
+                <h3 style="margin-top: 20px;">SCORE</h3>
+                <div id="score" class="score-display">0</div>
+                <h3 style="margin-top: 20px;">K.O.</h3>
+                <div id="koDisplay" class="ko-display">0</div>
+                <div id="badgeDisplay" class="badge-info">Lv.0 (+0%)</div>
+            </div>
+
+            <div class="canvas-container">
+                <div class="garbage-meter-container"><div id="garbageMeter"></div></div>
+                <div style="position: relative;">
+                    <canvas id="gameBoard" width="300" height="600"></canvas>
+                    <div id="actionText"></div>
+                    
+                    <div id="nicknameScreen" class="overlay">
+                        <h2>닉네임을 입력하세요</h2>
+                        <input type="text" id="nicknameInput" maxlength="8" placeholder="최대 8글자" autocomplete="off">
+                        <button id="joinBtn">접속하기</button>
+                    </div>
+
+                    <div id="lobbyScreen" class="overlay" style="display:none;">
+                        <h2>대기실</h2>
+                        <p id="lobbyStatusText">호스트가 게임을 시작할 때까지 대기 중...</p>
+                        <p id="playerCountText" style="color:#3498db; font-weight:bold;">접속 인원: 1명</p>
+                        <button id="hostStartBtn" class="start-btn" style="display:none;">게임 시작하기</button>
+                    </div>
+
+                    <div id="deadScreen" class="overlay" style="display:none;">
+                        <h2 style="color:#e74c3c;">K.O. 탈락!</h2>
+                        <p>다른 플레이어들의 전투를 관전하세요.<br>게임이 끝나면 대기실로 돌아갑니다.</p>
+                    </div>
+
+                    <div id="resultScreen" class="overlay" style="display:none;">
+                        <h2 id="winnerText" style="color:#f1c40f;">게임 종료</h2>
+                        <p>잠시 후 대기실로 돌아갑니다...</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="side-panel">
+                <h3>NEXT</h3>
+                <canvas id="nextBoard" width="120" height="300"></canvas>
+                <div id="targetDisplay">TARGET<br>-- 대기 중 --</div>
+            </div>
+        </div>
+
+        <div class="enemies-panel" id="enemiesGrid"></div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io(); 
+        
+        // 게임 상태 제어 변수들
+        let pendingGarbage = 0; 
+        let myTargetId = null; 
+        let myKOs = 0; 
+        let myBadgeLevel = 0;
+        let currentCombo = 0; 
+        let b2bActive = false;
+        let isHost = false; 
+        let myNickname = "";
+        let gameStarted = false;
+        let dropCounter = 0;
+        let lastTime = 0;
+
+        // DOM 캐싱
+        const GARBAGE_METER = document.getElementById('garbageMeter');
+        const TARGET_DISPLAY = document.getElementById('targetDisplay');
+        const ENEMIES_GRID = document.getElementById('enemiesGrid');
+        const KO_DISPLAY = document.getElementById('koDisplay');
+        const BADGE_DISPLAY = document.getElementById('badgeDisplay');
+        const ACTION_TEXT = document.getElementById('actionText');
+        const PLAYER_COUNT_TEXT = document.getElementById('playerCountText');
+
+        const NICKNAME_SCREEN = document.getElementById('nicknameScreen');
+        const LOBBY_SCREEN = document.getElementById('lobbyScreen');
+        const DEAD_SCREEN = document.getElementById('deadScreen');
+        const RESULT_SCREEN = document.getElementById('resultScreen');
+        const JOIN_BTN = document.getElementById('joinBtn');
+        const NICKNAME_INPUT = document.getElementById('nicknameInput');
+        const HOST_START_BTN = document.getElementById('hostStartBtn');
+
+        // ==========================================
+        // 🔧 [핵심 FIX] 이전에 누락되었던 필수 UI 업데이트 함수 정의들
+        // ==========================================
+        function updateScore() {
+            document.getElementById('score').innerText = player.score;
+        }
+
+        function updateBadgeUI() {
+            if (myKOs >= 10) myBadgeLevel = 4; 
+            else if (myKOs >= 6) myBadgeLevel = 3; 
+            else if (myKOs >= 3) myBadgeLevel = 2; 
+            else if (myKOs >= 1) myBadgeLevel = 1; 
+            else myBadgeLevel = 0;
+            
+            KO_DISPLAY.innerText = myKOs; 
+            BADGE_DISPLAY.innerText = `Lv.${myBadgeLevel} (+${myBadgeLevel * 25}%)`;
+        }
+
+        function updateGarbageMeter() {
+            let heightPct = Math.min((pendingGarbage / 20) * 100, 100);
+            GARBAGE_METER.style.height = heightPct + '%';
+        }
+
+        // ==========================================
+        // 네트워크 이벤트 연동
+        // ==========================================
+        JOIN_BTN.addEventListener('click', () => {
+            myNickname = NICKNAME_INPUT.value.trim() || `Player${Math.floor(Math.random()*1000)}`;
+            socket.emit('join_lobby', myNickname);
+            NICKNAME_SCREEN.style.display = 'none';
+            LOBBY_SCREEN.style.display = 'flex';
+        });
+
+        socket.on('joined', (data) => {
+            isHost = data.isHost;
+            if (isHost) HOST_START_BTN.style.display = 'inline-block';
+            if (data.gameState === 'PLAYING') {
+                document.getElementById('lobbyStatusText').innerText = "현재 게임이 진행 중입니다.\n라운드가 끝날 때까지 대기실에서 대기해주세요.";
+            }
+        });
+
+        socket.on('host_assigned', () => {
+            isHost = true;
+            HOST_START_BTN.style.display = 'inline-block';
+        });
+
+        HOST_START_BTN.addEventListener('click', () => {
+            socket.emit('start_game');
+        });
+
+        // 경기 시작 패치 적용
+        socket.on('game_started', () => {
+            LOBBY_SCREEN.style.display = 'none';
+            DEAD_SCREEN.style.display = 'none';
+            RESULT_SCREEN.style.display = 'none';
+            
+            // 데이터 청소
+            board.forEach(row => row.fill(0));
+            player.score = 0;
+            myKOs = 0; currentCombo = 0; b2bActive = false; pendingGarbage = 0;
+            
+            updateBadgeUI(); 
+            updateGarbageMeter();
+
+            bag = []; nextQueue = []; heldMatrix = null; canHold = true; heldId = 0;
+            ensureQueue(); 
+            resetPlayer(); 
+            updateScore(); 
+            
+            gameStarted = true; 
+            draw();
+            lastTime = performance.now(); 
+            sendBoardUpdate(); 
+            update(); 
+        });
+
+        socket.on('game_ended', (winnerNickname) => {
+            gameStarted = false; 
+            RESULT_SCREEN.style.display = 'flex';
+            DEAD_SCREEN.style.display = 'none';
+            
+            if (winnerNickname === myNickname) {
+                document.getElementById('winnerText').innerHTML = "🎉 최후의 1인 우승! 🎉";
+            } else {
+                document.getElementById('winnerText').innerHTML = `우승자: ${winnerNickname}`;
+            }
+
+            setTimeout(() => {
+                RESULT_SCREEN.style.display = 'none';
+                LOBBY_SCREEN.style.display = 'flex';
+                document.getElementById('lobbyStatusText').innerText = "호스트가 게임을 시작할 때까지 대기 중...";
+            }, 5000);
+        });
+
+        socket.on('target_updated', (targetData) => {
+            myTargetId = targetData.id;
+            if (targetData.id) TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#2ecc71;">${targetData.nickname}</span>`;
+            else TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#bdc3c7;">생존자 없음</span>`;
+        });
+
+        socket.on('receive_garbage', (lines) => {
+            if (gameStarted) { pendingGarbage += lines; updateGarbageMeter(); }
+        });
+
+        socket.on('ko_earned', (totalKOs) => {
+            myKOs = totalKOs; updateBadgeUI(); showActionText("K.O. !!");
+        });
+
+        socket.on('update_minimaps', (serverPlayers) => {
+            ENEMIES_GRID.innerHTML = ''; 
+            PLAYER_COUNT_TEXT.innerText = `접속 인원: ${Object.keys(serverPlayers).length}명`;
+
+            for (let id in serverPlayers) {
+                if (id === socket.id) continue; 
+                let p = serverPlayers[id];
+                
+                const wrapper = document.createElement('div');
+                wrapper.className = 'enemy-wrapper';
+                const box = document.createElement('div');
+                box.className = 'enemy-box' + (myTargetId === id ? ' is-target' : '');
+
+                const canv = document.createElement('canvas');
+                canv.width = 50; canv.height = 100; 
+                const cCtx = canv.getContext('2d');
+                
+                cCtx.fillStyle = '#000'; cCtx.fillRect(0,0,50,100);
+                
+                if (!p.isAlive) {
+                    cCtx.fillStyle = 'rgba(255, 0, 0, 0.3)'; cCtx.fillRect(0,0,50,100);
+                } else {
+                    cCtx.fillStyle = (myTargetId === id) ? '#e74c3c' : '#bdc3c7'; 
+                    if (p.board) {
+                        for (let y = 0; y < 20; y++) {
+                            for (let x = 0; x < 10; x++) {
+                                if (p.board[y][x] === 1) {
+                                    cCtx.fillRect(x*5, y*5, 5, 5);
+                                    cCtx.strokeStyle = '#000'; cCtx.lineWidth = 0.5;
+                                    cCtx.strokeRect(x*5, y*5, 5, 5);
+                                }
+                            }
+                        }
+                    }
+                }
+                const name = document.createElement('div'); name.className = 'enemy-id';
+                name.innerHTML = `${p.nickname}<br><span style="color:#f1c40f">★${p.koCount}</span>`;
+                box.appendChild(canv); wrapper.appendChild(box); wrapper.appendChild(name); ENEMIES_GRID.appendChild(wrapper);
+            }
+        });
+
+        function sendBoardUpdate() {
+            if (!gameStarted) return;
+            const compressed = board.map(row => row.map(cell => cell !== 0 ? 1 : 0));
+            socket.emit('board_update', compressed);
+        }
+
+        // ==========================================
+        // 핵심 테트리스 오리지널 엔진
+        // ==========================================
+        const canvas = document.getElementById('gameBoard'); const ctx = canvas.getContext('2d');
+        const holdCanvas = document.getElementById('holdBoard'); const holdCtx = holdCanvas.getContext('2d');
+        const nextCanvas = document.getElementById('nextBoard'); const nextCtx = nextCanvas.getContext('2d');
+        
+        ctx.scale(30, 30); holdCtx.scale(30, 30); nextCtx.scale(30, 30);
+
+        const PIECES = [ [], [[0,0,0,0], [1,1,1,1], [0,0,0,0], [0,0,0,0]], [[2,0,0], [2,2,2], [0,0,0]], [[0,0,3], [3,3,3], [0,0,0]], [[4,4], [4,4]], [[0,5,5], [5,5,0], [0,0,0]], [[6,6,0], [0,6,6], [0,0,0]], [[0,7,0], [7,7,7], [0,0,0]] ];
+        const COLORS = [null, '#00FFFF', '#0000FF', '#FFA500', '#FFFF00', '#00FF00', '#FF0000', '#800080', '#555555'];
+
+        function createMatrix(w, h) { return Array.from({length: h}, () => new Array(w).fill(0)); }
+        const board = createMatrix(10, 20);
+
+        const player = { pos: {x: 3, y: 0}, matrix: null, score: 0, pieceId: 0 };
+        let bag = [], nextQueue = []; let heldMatrix = null, canHold = true, heldId = 0;
+        let lockDelay = 500, lockTimer = 0, lockResets = 0; let isTouchingGround = false, lastActionWasRotate = false, actionTextTimeout;
+        
+        const keys = { left: false, right: false, down: false }; const keyTimers = { left: 0, right: 0, down: 0 }; const DAS = 150, ARR = 30;  
+
+        function fillBag() {
+            let tempBag = [1, 2, 3, 4, 5, 6, 7];
+            for (let i = tempBag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [tempBag[i], tempBag[j]] = [tempBag[j], tempBag[i]]; }
+            return tempBag;
+        }
+
+        function ensureQueue() { while (nextQueue.length < 5) { if (bag.length === 0) bag = fillBag(); const id = bag.pop(); nextQueue.push({ id: id, matrix: PIECES[id] }); } }
+        function getNextPiece() { ensureQueue(); return nextQueue.shift(); }
+
+        function resetPlayer() {
+            const next = getNextPiece();
+            player.matrix = next.matrix; player.pieceId = next.id;
+            player.pos.y = 0; player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
+            canHold = true; lockTimer = 0; lockResets = 0; isTouchingGround = false; lastActionWasRotate = false;
+
+            if (collide(board, player)) {
+                socket.emit('game_over');
+                gameStarted = false; 
+                DEAD_SCREEN.style.display = 'flex'; 
+                draw();
+                return false;
+            }
+            return true;
+        }
+
+        function collide(board, obj) {
+            const m = obj.matrix, o = obj.pos;
+            for (let y = 0; y < m.length; ++y) {
+                for (let x = 0; x < m[y].length; ++x) {
+                    if (m[y][x] !== 0 && (board[y + o.y] === undefined || board[y + o.y][x + o.x] === undefined || board[y + o.y][x + o.x] !== 0)) return true;
+                }
+            }
+            return false;
+        }
+
+        function showActionText(text) {
+            ACTION_TEXT.innerHTML = text; ACTION_TEXT.classList.remove('show-text'); void ACTION_TEXT.offsetWidth; ACTION_TEXT.classList.add('show-text');
+            clearTimeout(actionTextTimeout); actionTextTimeout = setTimeout(() => { ACTION_TEXT.classList.remove('show-text'); }, 1500);
+        }
+
+        function checkTSpin() {
+            if (player.pieceId !== 7 || !lastActionWasRotate) return false;
+            let corners = 0; const x = player.pos.x, y = player.pos.y;
+            const checks = [{cx: 0, cy: 0}, {cx: 2, cy: 0}, {cx: 0, cy: 2}, {cx: 2, cy: 2}];
+            checks.forEach(c => { const checkX = x + c.cx; const checkY = y + c.cy; if (checkY >= 20 || checkX < 0 || checkX >= 10 || board[checkY][checkX] !== 0) corners++; });
+            return corners >= 3;
+        }
+
+        function addGarbageLines(lines) {
+            for (let i = 0; i < lines; i++) {
+                board.shift(); const newLine = new Array(10).fill(8); const emptyHole = Math.floor(Math.random() * 10);
+                newLine[emptyHole] = 0; board.push(newLine);
+            }
+            player.pos.y -= lines; if (player.pos.y < 0) player.pos.y = 0; sendBoardUpdate(); 
+        }
+
+        function lockPiece() {
+            const isTSpin = checkTSpin();
+            player.matrix.forEach((row, y) => { row.forEach((value, x) => { if (value !== 0) board[y + player.pos.y][x + player.pos.x] = value; }); });
+
+            let clearedLines = 0;
+            for (let y = board.length - 1; y >= 0; --y) {
+                let isFull = true;
+                for (let x = 0; x < board[y].length; ++x) { if (board[y][x] === 0) { isFull = false; break; } }
+                if (isFull) { const row = board.splice(y, 1)[0].fill(0); board.unshift(row); ++y; clearedLines++; }
+            }
+
+            if (clearedLines > 0) {
+                let baseAttack = 0; let isDifficultClear = false; let actionMsg = "";
+                if (isTSpin) {
+                    actionMsg = `T-SPIN ${['','SINGLE','DOUBLE','TRIPLE'][clearedLines]}!`; baseAttack = clearedLines * 2; isDifficultClear = true; player.score += clearedLines * 1200;
+                } else {
+                    if (clearedLines === 4) { actionMsg = "TETRIS!"; baseAttack = 4; isDifficultClear = true; } 
+                    else if (clearedLines >= 2) { baseAttack = clearedLines - 1; }
+                    player.score += [0, 100, 300, 500, 800][clearedLines];
+                }
+
+                if (isDifficultClear) { if (b2bActive) { baseAttack += 1; actionMsg += "<br><span style='font-size:16px; color:#f1c40f;'>Back-to-Back!</span>"; } b2bActive = true; } 
+                else { b2bActive = false; }
+
+                const comboTable = [0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5];
+                let comboBonus = comboTable[Math.min(currentCombo, 10)];
+                let finalAttack = baseAttack + comboBonus;
+
+                if (currentCombo > 0) actionMsg += `<br><span style='font-size:20px; color:#3498db;'>${currentCombo} COMBO!</span>`;
+                if (actionMsg !== "") showActionText(actionMsg);
+                currentCombo++;
+
+                if (finalAttack > 0 && myBadgeLevel > 0) finalAttack += Math.ceil(finalAttack * (myBadgeLevel * 0.25));
+
+                if (finalAttack > 0) {
+                    if (pendingGarbage > 0) {
+                        if (finalAttack >= pendingGarbage) { finalAttack -= pendingGarbage; pendingGarbage = 0; } 
+                        else { pendingGarbage -= finalAttack; finalAttack = 0; } updateGarbageMeter();
+                    }
+                    if (finalAttack > 0) socket.emit('send_attack', finalAttack);
+                }
+                sendBoardUpdate();
+            } 
+            else {
+                currentCombo = 0;
+                if (pendingGarbage > 0) { addGarbageLines(pendingGarbage); pendingGarbage = 0; updateGarbageMeter(); } 
+                else { sendBoardUpdate(); }
+            }
+
+            updateScore(); resetPlayer(); dropCounter = 0;
+        }
+
+        function rotate(matrix, dir) {
+            for (let y = 0; y < matrix.length; ++y) { for (let x = 0; x < y; ++x) { [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]]; } }
+            if (dir > 0) matrix.forEach(row => row.reverse()); else matrix.reverse();
+        }
+
+        function playerRotate(dir) {
+            const pos = player.pos.x; let offset = 1; rotate(player.matrix, dir);
+            while (collide(board, player)) {
+                player.pos.x += offset; offset = -(offset + (offset > 0 ? 1 : -1));
+                if (offset > player.matrix[0].length) { rotate(player.matrix, -dir); player.pos.x = pos; return; }
+            }
+            lastActionWasRotate = true; resetLockDelay();
+        }
+
+        function playerMove(dir) {
+            player.pos.x += dir; if (collide(board, player)) { player.pos.x -= dir; return false; }
+            lastActionWasRotate = false; resetLockDelay(); return true;
+        }
+
+        function playerDrop() {
+            player.pos.y++;
+            if (collide(board, player)) { player.pos.y--; isTouchingGround = true; } 
+            else { lastActionWasRotate = false; isTouchingGround = false; lockTimer = 0; } dropCounter = 0;
+        }
+
+        function hardDrop() { while (!collide(board, player)) { player.pos.y++; } player.pos.y--; lockPiece(); }
+
+        function holdPiece() {
+            if (!canHold) return;
+            if (heldMatrix === null) { heldMatrix = player.matrix; heldId = player.pieceId; resetPlayer(); } 
+            else {
+                const tempMat = player.matrix; const tempId = player.pieceId;
+                player.matrix = heldMatrix; player.pieceId = heldId; heldMatrix = tempMat; heldId = tempId;
+                player.pos.y = 0; player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
+            }
+            canHold = false; lockTimer = 0; isTouchingGround = false;
+        }
+
+        function resetLockDelay() { if (isTouchingGround && lockResets < 15) { lockTimer = 0; lockResets++; } }
+        function drawGrid(ctx, w, h) { ctx.strokeStyle = '#333'; ctx.lineWidth = 0.05; for(let y=0; y<h; y++) for(let x=0; x<w; x++) ctx.strokeRect(x, y, 1, 1); }
+
+        function drawMatrix(matrix, offset, targetCtx = ctx, isGhost = false) {
+            matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) {
+                        targetCtx.fillStyle = COLORS[value]; targetCtx.fillRect(x + offset.x, y + offset.y, 1, 1);
+                        if (!isGhost) { targetCtx.strokeStyle = '#222'; targetCtx.lineWidth = 0.05; targetCtx.strokeRect(x + offset.x, y + offset.y, 1, 1); }
+                    }
+                });
+            });
+        }
+
+        function drawNext() {
+            nextCtx.fillStyle = '#000'; nextCtx.fillRect(0, 0, 4, 10); ensureQueue(); 
+            for (let i = 0; i < 3; i++) {
+                if (nextQueue[i]) {
+                    const mat = nextQueue[i].matrix; const offsetX = (4 - mat[0].length) / 2; const offsetY = i * 3 + 0.5; 
+                    drawMatrix(mat, {x: offsetX, y: offsetY}, nextCtx);
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 10, 20); drawGrid(ctx, 10, 20); drawMatrix(board, {x: 0, y: 0});
+            
+            if (gameStarted && player.matrix) {
+                const ghost = { matrix: player.matrix, pos: { x: player.pos.x, y: player.pos.y } };
+                while (!collide(board, ghost)) ghost.pos.y++; ghost.pos.y--; 
+                ctx.globalAlpha = 0.2; drawMatrix(ghost.matrix, ghost.pos, ctx, true); ctx.globalAlpha = 1.0;
+                if (isTouchingGround && Math.floor(Date.now() / 100) % 2 === 0) ctx.globalAlpha = 0.8;
+                drawMatrix(player.matrix, player.pos); ctx.globalAlpha = 1.0;
+            }
+            holdCtx.fillStyle = '#000'; holdCtx.fillRect(0, 0, 4, 4);
+            if (heldMatrix) drawMatrix(heldMatrix, {x: (4 - heldMatrix[0].length)/2, y: (4 - heldMatrix.length)/2}, holdCtx);
+            drawNext();
+        }
+
+        function update(time = performance.now()) {
+            if (!gameStarted) return;
+            const deltaTime = time - lastTime; lastTime = time;
+
+            if (keys.left) { keyTimers.left += deltaTime; if (keyTimers.left > DAS) { playerMove(-1); keyTimers.left -= ARR; } } else keyTimers.left = 0;
+            if (keys.right) { keyTimers.right += deltaTime; if (keyTimers.right > DAS) { playerMove(1); keyTimers.right -= ARR; } } else keyTimers.right = 0;
+            if (keys.down) { keyTimers.down += deltaTime; if (keyTimers.down > 0) { playerDrop(); keyTimers.down -= (ARR*1.5); player.score += 1; updateScore(); } } else keyTimers.down = 0;
+
+            player.pos.y++;
+            if (collide(board, player)) { player.pos.y--; isTouchingGround = true; } 
+            else { player.pos.y--; isTouchingGround = false; dropCounter += deltaTime; if (dropCounter > 1000) { playerDrop(); } }
+
+            if (isTouchingGround) { lockTimer += deltaTime; if (lockTimer >= lockDelay) lockPiece(); }
+
+            draw(); requestAnimationFrame(update);
+        }
+
+        // 키보드 핸들러
+        document.addEventListener('keydown', event => {
+            if (!gameStarted) return;
+            if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
+            const code = event.code;
+            if (code === 'ArrowLeft') { if (!keys.left) { playerMove(-1); keys.left = true; keyTimers.left = 0; } }
+            else if (code === 'ArrowRight') { if (!keys.right) { playerMove(1); keys.right = true; keyTimers.right = 0; } }
+            else if (code === 'ArrowDown') { if (!keys.down) { playerDrop(); keys.down = true; keyTimers.down = 0; } }
+            else if (code === 'Space' && !event.repeat) hardDrop();
+            else if ((code === 'ArrowUp' || code === 'KeyX') && !event.repeat) playerRotate(1);
+            else if ((code.startsWith('Control') || code === 'KeyZ') && !event.repeat) playerRotate(-1);
+            else if ((code.startsWith('Shift') || code === 'KeyC') && !event.repeat) holdPiece();
+        });
+
+        document.addEventListener('keyup', event => {
+            if (!gameStarted) return; const code = event.code;
+            if (code === 'ArrowLeft') keys.left = false; else if (code === 'ArrowRight') keys.right = false; else if (code === 'ArrowDown') keys.down = false;
+        });
+
+    </script>
+</body>
+</html>
