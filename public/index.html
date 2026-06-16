@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-    <title>테트리스 30</title>
+    <title>모던 테트리스 99 배틀로얄</title>
     <style>
         body { 
             background-color: #2c3e50; color: white; display: flex; 
@@ -69,15 +69,16 @@
         }
 
         .enemies-panel {
-            display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px;
+            display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 15px;
             background: #111; padding: 15px; border: 4px solid #34495e; border-radius: 8px;
-            width: 320px; height: 600px; overflow-y: auto; box-sizing: border-box;
+            width: 340px; height: 600px; overflow-y: auto; box-sizing: border-box;
         }
-        .enemy-wrapper { display: flex; flex-direction: column; align-items: center; gap: 5px; }
-        .enemy-box { width: 50px; height: 100px; background: #000; border: 2px solid #555; position: relative; }
+        .enemy-wrapper { display: flex; flex-direction: column; align-items: center; gap: 5px; transition: all 0.3s ease; }
+        /* JS에서 크기를 제어하므로 가로/세로 고정값을 해제합니다 */
+        .enemy-box { background: #000; border: 2px solid #555; position: relative; }
         .enemy-box.is-target { border-color: #e74c3c; box-shadow: 0 0 10px #e74c3c; }
-        .enemy-box canvas { width: 100%; height: 100%; display: block; }
-        .enemy-id { font-size: 10px; color: #ccc; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50px; }
+        .enemy-box canvas { display: block; }
+        .enemy-id { font-size: 11px; color: #ccc; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     </style>
 </head>
 <body>
@@ -89,6 +90,8 @@
                 <canvas id="holdBoard" width="120" height="120"></canvas>
                 <h3 style="margin-top: 20px;">SCORE</h3>
                 <div id="score" class="score-display">0</div>
+                <h3 style="margin-top: 20px;">LEVEL</h3>
+                <div id="levelDisplay" class="score-display" style="color: #2ecc71;">0</div>
                 <h3 style="margin-top: 20px;">K.O.</h3>
                 <div id="koDisplay" class="ko-display">0</div>
                 <div id="badgeDisplay" class="badge-info">Lv.0 (+0%)</div>
@@ -135,11 +138,10 @@
         <div class="enemies-panel" id="enemiesGrid"></div>
     </div>
 
-    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
     <script>
         const socket = io(); 
         
-        // 게임 상태 제어 변수들
         let pendingGarbage = 0; 
         let myTargetId = null; 
         let myKOs = 0; 
@@ -151,8 +153,8 @@
         let gameStarted = false;
         let dropCounter = 0;
         let lastTime = 0;
+        let gameStartTime = 0;
 
-        // DOM 캐싱
         const GARBAGE_METER = document.getElementById('garbageMeter');
         const TARGET_DISPLAY = document.getElementById('targetDisplay');
         const ENEMIES_GRID = document.getElementById('enemiesGrid');
@@ -169,11 +171,10 @@
         const NICKNAME_INPUT = document.getElementById('nicknameInput');
         const HOST_START_BTN = document.getElementById('hostStartBtn');
 
-        // ==========================================
-        // 🔧 [핵심 FIX] 이전에 누락되었던 필수 UI 업데이트 함수 정의들
-        // ==========================================
         function updateScore() {
             document.getElementById('score').innerText = player.score;
+            const levelEl = document.getElementById('levelDisplay');
+            if (levelEl) levelEl.innerText = player.level;
         }
 
         function updateBadgeUI() {
@@ -192,9 +193,6 @@
             GARBAGE_METER.style.height = heightPct + '%';
         }
 
-        // ==========================================
-        // 네트워크 이벤트 연동
-        // ==========================================
         JOIN_BTN.addEventListener('click', () => {
             myNickname = NICKNAME_INPUT.value.trim() || `Player${Math.floor(Math.random()*1000)}`;
             socket.emit('join_lobby', myNickname);
@@ -219,27 +217,28 @@
             socket.emit('start_game');
         });
 
-        // 경기 시작 패치 적용
         socket.on('game_started', () => {
             LOBBY_SCREEN.style.display = 'none';
             DEAD_SCREEN.style.display = 'none';
             RESULT_SCREEN.style.display = 'none';
             
-            // 데이터 청소
             board.forEach(row => row.fill(0));
             player.score = 0;
+            player.lines = 0;
+            player.level = 0;
             myKOs = 0; currentCombo = 0; b2bActive = false; pendingGarbage = 0;
             
             updateBadgeUI(); 
             updateGarbageMeter();
 
-            bag = []; nextQueue = []; heldMatrix = null; canHold = true; heldId = 0;
+            bag = []; nextQueue = []; canHold = true; heldId = 0;
             ensureQueue(); 
             resetPlayer(); 
             updateScore(); 
             
             gameStarted = true; 
             draw();
+            gameStartTime = performance.now();
             lastTime = performance.now(); 
             sendBoardUpdate(); 
             update(); 
@@ -277,44 +276,69 @@
             myKOs = totalKOs; updateBadgeUI(); showActionText("K.O. !!");
         });
 
+        // ==========================================
+        // 🔄 인원수에 따른 가변 미니맵 렌더링 로직
+        // ==========================================
         socket.on('update_minimaps', (serverPlayers) => {
             ENEMIES_GRID.innerHTML = ''; 
+            const opponentIds = Object.keys(serverPlayers).filter(id => id !== socket.id);
+            const opponentCount = opponentIds.length;
+            
             PLAYER_COUNT_TEXT.innerText = `접속 인원: ${Object.keys(serverPlayers).length}명`;
 
-            for (let id in serverPlayers) {
-                if (id === socket.id) continue; 
+            // 인원 수에 따른 블록 크기 계산 (기본 크기: 5px)
+            let blockSize = 5; 
+            if (opponentCount <= 2) blockSize = 14;      // 1~2명: 매우 큼 (140x280)
+            else if (opponentCount <= 4) blockSize = 10; // 3~4명: 큼 (100x200)
+            else if (opponentCount <= 8) blockSize = 7;  // 5~8명: 보통 (70x140)
+            else if (opponentCount <= 15) blockSize = 5; // 9~15명: 기본 (50x100)
+            else blockSize = 3;                          // 16명 이상: 작음 (30x60)
+
+            const canvWidth = blockSize * 10;
+            const canvHeight = blockSize * 20;
+
+            for (let id of opponentIds) {
                 let p = serverPlayers[id];
                 
                 const wrapper = document.createElement('div');
                 wrapper.className = 'enemy-wrapper';
+                
                 const box = document.createElement('div');
                 box.className = 'enemy-box' + (myTargetId === id ? ' is-target' : '');
+                box.style.width = canvWidth + 'px';
+                box.style.height = canvHeight + 'px';
 
                 const canv = document.createElement('canvas');
-                canv.width = 50; canv.height = 100; 
+                canv.width = canvWidth; canv.height = canvHeight; 
                 const cCtx = canv.getContext('2d');
                 
-                cCtx.fillStyle = '#000'; cCtx.fillRect(0,0,50,100);
+                cCtx.fillStyle = '#000'; cCtx.fillRect(0, 0, canvWidth, canvHeight);
                 
                 if (!p.isAlive) {
-                    cCtx.fillStyle = 'rgba(255, 0, 0, 0.3)'; cCtx.fillRect(0,0,50,100);
+                    cCtx.fillStyle = 'rgba(255, 0, 0, 0.3)'; cCtx.fillRect(0, 0, canvWidth, canvHeight);
                 } else {
                     cCtx.fillStyle = (myTargetId === id) ? '#e74c3c' : '#bdc3c7'; 
                     if (p.board) {
                         for (let y = 0; y < 20; y++) {
                             for (let x = 0; x < 10; x++) {
                                 if (p.board[y][x] === 1) {
-                                    cCtx.fillRect(x*5, y*5, 5, 5);
+                                    cCtx.fillRect(x * blockSize, y * blockSize, blockSize, blockSize);
                                     cCtx.strokeStyle = '#000'; cCtx.lineWidth = 0.5;
-                                    cCtx.strokeRect(x*5, y*5, 5, 5);
+                                    cCtx.strokeRect(x * blockSize, y * blockSize, blockSize, blockSize);
                                 }
                             }
                         }
                     }
                 }
-                const name = document.createElement('div'); name.className = 'enemy-id';
+                const name = document.createElement('div'); 
+                name.className = 'enemy-id';
+                name.style.maxWidth = canvWidth + 'px'; // 이름이 캔버스보다 길어지지 않게 조정
                 name.innerHTML = `${p.nickname}<br><span style="color:#f1c40f">★${p.koCount}</span>`;
-                box.appendChild(canv); wrapper.appendChild(box); wrapper.appendChild(name); ENEMIES_GRID.appendChild(wrapper);
+                
+                box.appendChild(canv); 
+                wrapper.appendChild(box); 
+                wrapper.appendChild(name); 
+                ENEMIES_GRID.appendChild(wrapper);
             }
         });
 
@@ -324,9 +348,6 @@
             socket.emit('board_update', compressed);
         }
 
-        // ==========================================
-        // 핵심 테트리스 오리지널 엔진
-        // ==========================================
         const canvas = document.getElementById('gameBoard'); const ctx = canvas.getContext('2d');
         const holdCanvas = document.getElementById('holdBoard'); const holdCtx = holdCanvas.getContext('2d');
         const nextCanvas = document.getElementById('nextBoard'); const nextCtx = nextCanvas.getContext('2d');
@@ -335,12 +356,24 @@
 
         const PIECES = [ [], [[0,0,0,0], [1,1,1,1], [0,0,0,0], [0,0,0,0]], [[2,0,0], [2,2,2], [0,0,0]], [[0,0,3], [3,3,3], [0,0,0]], [[4,4], [4,4]], [[0,5,5], [5,5,0], [0,0,0]], [[6,6,0], [0,6,6], [0,0,0]], [[0,7,0], [7,7,7], [0,0,0]] ];
         const COLORS = [null, '#00FFFF', '#0000FF', '#FFA500', '#FFFF00', '#00FF00', '#FF0000', '#800080', '#555555'];
+        
+        // HOLD와 NEXT 캔버스(4x4 기준)의 시각적 정중앙에 위치시키기 위한 보정값
+        const PIECE_OFFSETS = [
+            {x: 0, y: 0},
+            {x: 0, y: 0.5},   // I 블록
+            {x: 0.5, y: 1},   // J 블록
+            {x: 0.5, y: 1},   // L 블록
+            {x: 1, y: 1},     // O 블록
+            {x: 0.5, y: 1},   // S 블록
+            {x: 0.5, y: 1},   // T 블록
+            {x: 0.5, y: 1}    // Z 블록
+        ];
 
         function createMatrix(w, h) { return Array.from({length: h}, () => new Array(w).fill(0)); }
         const board = createMatrix(10, 20);
 
-        const player = { pos: {x: 3, y: 0}, matrix: null, score: 0, pieceId: 0 };
-        let bag = [], nextQueue = []; let heldMatrix = null, canHold = true, heldId = 0;
+        const player = { pos: {x: 3, y: 0}, matrix: null, score: 0, pieceId: 0, lines: 0, level: 0 };
+        let bag = [], nextQueue = []; let canHold = true, heldId = 0;
         let lockDelay = 500, lockTimer = 0, lockResets = 0; let isTouchingGround = false, lastActionWasRotate = false, actionTextTimeout;
         
         const keys = { left: false, right: false, down: false }; const keyTimers = { left: 0, right: 0, down: 0 }; const DAS = 150, ARR = 30;  
@@ -351,20 +384,30 @@
             return tempBag;
         }
 
-        function ensureQueue() { while (nextQueue.length < 5) { if (bag.length === 0) bag = fillBag(); const id = bag.pop(); nextQueue.push({ id: id, matrix: PIECES[id] }); } }
-        function getNextPiece() { ensureQueue(); return nextQueue.shift(); }
+        function ensureQueue() { while (nextQueue.length < 5) { if (bag.length === 0) bag = fillBag(); nextQueue.push({ id: bag.pop() }); } }
+        function getNextPiece() { ensureQueue(); return nextQueue.shift().id; }
+
+        // 게임 오버 처리를 통합한 함수
+        function triggerGameOver() {
+            if (!gameStarted) return;
+            socket.emit('game_over');
+            gameStarted = false; 
+            DEAD_SCREEN.style.display = 'flex'; 
+            draw();
+        }
 
         function resetPlayer() {
-            const next = getNextPiece();
-            player.matrix = next.matrix; player.pieceId = next.id;
-            player.pos.y = 0; player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
+            const nextId = getNextPiece();
+            player.pieceId = nextId;
+            // 배열이 연동되지 않도록 원본 PIECES를 '깊은 복사'하여 가져옵니다.
+            player.matrix = PIECES[nextId].map(row => [...row]);
+            player.pos.y = 0; 
+            player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
             canHold = true; lockTimer = 0; lockResets = 0; isTouchingGround = false; lastActionWasRotate = false;
 
+            // Block Out: 새 블록 생성 위치가 막혀있으면 즉시 게임 오버
             if (collide(board, player)) {
-                socket.emit('game_over');
-                gameStarted = false; 
-                DEAD_SCREEN.style.display = 'flex'; 
-                draw();
+                triggerGameOver();
                 return false;
             }
             return true;
@@ -394,11 +437,23 @@
         }
 
         function addGarbageLines(lines) {
+            let isTopOut = false;
             for (let i = 0; i < lines; i++) {
+                // Top Out 판정: 맨 윗줄(0번)에 블록이 하나라도 있는데 밀려올라가면 게임 오버 예약!
+                if (board[0].some(cell => cell !== 0)) {
+                    isTopOut = true;
+                }
                 board.shift(); const newLine = new Array(10).fill(8); const emptyHole = Math.floor(Math.random() * 10);
                 newLine[emptyHole] = 0; board.push(newLine);
             }
-            player.pos.y -= lines; if (player.pos.y < 0) player.pos.y = 0; sendBoardUpdate(); 
+            player.pos.y -= lines; if (player.pos.y < 0) player.pos.y = 0; 
+            
+            sendBoardUpdate(); 
+
+            // 쓰레기 블록에 의해 천장 밖으로 쫓겨났거나, 현재 조작 중인 블록이 껴버렸다면 게임 오버
+            if (isTopOut || collide(board, player)) {
+                triggerGameOver();
+            }
         }
 
         function lockPiece() {
@@ -413,6 +468,9 @@
             }
 
             if (clearedLines > 0) {
+                player.lines += clearedLines;
+                player.level = Math.floor(player.lines / 10);
+
                 let baseAttack = 0; let isDifficultClear = false; let actionMsg = "";
                 if (isTSpin) {
                     actionMsg = `T-SPIN ${['','SINGLE','DOUBLE','TRIPLE'][clearedLines]}!`; baseAttack = clearedLines * 2; isDifficultClear = true; player.score += clearedLines * 1200;
@@ -450,6 +508,9 @@
                 else { sendBoardUpdate(); }
             }
 
+            // 만약 방금 올라온 쓰레기 블록 때문에 게임 오버가 되었다면, 조작을 중지하고 블록 스폰을 막음
+            if (!gameStarted) return;
+
             updateScore(); resetPlayer(); dropCounter = 0;
         }
 
@@ -482,11 +543,17 @@
 
         function holdPiece() {
             if (!canHold) return;
-            if (heldMatrix === null) { heldMatrix = player.matrix; heldId = player.pieceId; resetPlayer(); } 
-            else {
-                const tempMat = player.matrix; const tempId = player.pieceId;
-                player.matrix = heldMatrix; player.pieceId = heldId; heldMatrix = tempMat; heldId = tempId;
-                player.pos.y = 0; player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
+            if (heldId === 0) { 
+                heldId = player.pieceId; 
+                resetPlayer(); 
+            } else {
+                const tempId = player.pieceId;
+                player.pieceId = heldId;
+                // 홀드된 블록을 꺼낼 때도 기본 형태(회전 초기화)로 꺼내오기 위해 복사본을 씁니다.
+                player.matrix = PIECES[heldId].map(row => [...row]);
+                heldId = tempId;
+                player.pos.y = 0; 
+                player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
             }
             canHold = false; lockTimer = 0; isTouchingGround = false;
         }
@@ -509,8 +576,11 @@
             nextCtx.fillStyle = '#000'; nextCtx.fillRect(0, 0, 4, 10); ensureQueue(); 
             for (let i = 0; i < 3; i++) {
                 if (nextQueue[i]) {
-                    const mat = nextQueue[i].matrix; const offsetX = (4 - mat[0].length) / 2; const offsetY = i * 3 + 0.5; 
-                    drawMatrix(mat, {x: offsetX, y: offsetY}, nextCtx);
+                    const id = nextQueue[i].id;
+                    const baseOffset = PIECE_OFFSETS[id];
+                    // 간격 조정 및 정중앙 정렬
+                    const offset = { x: baseOffset.x, y: baseOffset.y + i * 3.2 }; 
+                    drawMatrix(PIECES[id], offset, nextCtx);
                 }
             }
         }
@@ -526,7 +596,10 @@
                 drawMatrix(player.matrix, player.pos); ctx.globalAlpha = 1.0;
             }
             holdCtx.fillStyle = '#000'; holdCtx.fillRect(0, 0, 4, 4);
-            if (heldMatrix) drawMatrix(heldMatrix, {x: (4 - heldMatrix[0].length)/2, y: (4 - heldMatrix.length)/2}, holdCtx);
+            
+            if (heldId !== 0) {
+                drawMatrix(PIECES[heldId], PIECE_OFFSETS[heldId], holdCtx);
+            }
             drawNext();
         }
 
@@ -538,9 +611,22 @@
             if (keys.right) { keyTimers.right += deltaTime; if (keyTimers.right > DAS) { playerMove(1); keyTimers.right -= ARR; } } else keyTimers.right = 0;
             if (keys.down) { keyTimers.down += deltaTime; if (keyTimers.down > 0) { playerDrop(); keyTimers.down -= (ARR*1.5); player.score += 1; updateScore(); } } else keyTimers.down = 0;
 
+            // 1. 시간에 따른 속도 증가 (1분마다 10%씩 빨라짐, 최대 3배 속도)
+            let elapsedMinutes = (time - gameStartTime) / 60000;
+            let timeMultiplier = Math.max(0.3, 1 - (elapsedMinutes * 0.1));
+
+            // 2. 블록 높이에 따른 속도 증가 (블록이 높을수록 최대 50%까지 빨라짐)
+            let highestRow = board.findIndex(row => row.some(cell => cell !== 0));
+            let currentHeight = highestRow === -1 ? 0 : 20 - highestRow;
+            let heightMultiplier = Math.max(0.5, 1 - (currentHeight * 0.025));
+
+            // 최종 떨어지는 속도 계산 (기본 1000ms = 1초)
+            let currentDropInterval = 1000 * timeMultiplier * heightMultiplier;
+            currentDropInterval = Math.max(50, currentDropInterval); // 최소 속도 방어선 (0.05초 이하로는 안 떨어짐)
+
             player.pos.y++;
             if (collide(board, player)) { player.pos.y--; isTouchingGround = true; } 
-            else { player.pos.y--; isTouchingGround = false; dropCounter += deltaTime; if (dropCounter > 1000) { playerDrop(); } }
+            else { player.pos.y--; isTouchingGround = false; dropCounter += deltaTime; if (dropCounter > currentDropInterval) { playerDrop(); } }
 
             if (isTouchingGround) { lockTimer += deltaTime; if (lockTimer >= lockDelay) lockPiece(); }
 
