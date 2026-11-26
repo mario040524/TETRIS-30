@@ -87,9 +87,9 @@
             <div class="side-panel">
                 <h3>HOLD</h3>
                 <canvas id="holdBoard" width="120" height="120"></canvas>
-                <h3 style="margin-top: 20px;">SCORE</h3>
+                <h3>SCORE</h3>
                 <div id="score" class="score-display">0</div>
-                <h3 style="margin-top: 20px;">K.O.</h3>
+                <h3>K.O.</h3>
                 <div id="koDisplay" class="ko-display">0</div>
                 <div id="badgeDisplay" class="badge-info">Lv.0 (+0%)</div>
             </div>
@@ -152,6 +152,9 @@
         let lastTime = 0;
         let gameStartTime = 0;
 
+        // 동일 시드 동기화를 위한 난수 제어 엔진 변수
+        let rngSeed = 1;
+
         const GARBAGE_METER = document.getElementById('garbageMeter');
         const TARGET_DISPLAY = document.getElementById('targetDisplay');
         const ENEMIES_GRID = document.getElementById('enemiesGrid');
@@ -167,6 +170,23 @@
         const JOIN_BTN = document.getElementById('joinBtn');
         const NICKNAME_INPUT = document.getElementById('nicknameInput');
         const HOST_START_BTN = document.getElementById('hostStartBtn');
+
+        // 키 입력 상태 및 우선순위(SOCD) 관리
+        const keys = { left: false, right: false, down: false };
+        const keyTimers = { left: 0, right: 0, down: 0 };
+        let lastHorizontalDir = null; // 'left' 또는 'right' (마지막으로 누른 방향 우선)
+        const DAS = 150, ARR = 30;
+
+        // 키 쏠림(고착) 방지를 위한 입력 상태 강제 초기화 함수
+        function resetInputState() {
+            keys.left = false;
+            keys.right = false;
+            keys.down = false;
+            keyTimers.left = 0;
+            keyTimers.right = 0;
+            keyTimers.down = 0;
+            lastHorizontalDir = null;
+        }
 
         function updateScore() { document.getElementById('score').innerText = player.score; }
 
@@ -204,16 +224,21 @@
         socket.on('host_assigned', () => { isHost = true; HOST_START_BTN.style.display = 'inline-block'; });
         HOST_START_BTN.addEventListener('click', () => { socket.emit('start_game'); });
 
-        socket.on('game_started', () => {
+        socket.on('game_started', (seed) => {
             LOBBY_SCREEN.style.display = 'none';
             DEAD_SCREEN.style.display = 'none';
             RESULT_SCREEN.style.display = 'none';
+            
+            // 라운드 시작 시 이전 라운드에서 눌려있던 잔여 키 상태 초기화
+            resetInputState();
             
             board.forEach(row => row.fill(0));
             player.score = 0; player.lines = 0; player.level = 0;
             myKOs = 0; currentCombo = 0; b2bActive = false; pendingGarbage = 0;
             
             updateBadgeUI(); updateGarbageMeter();
+
+            rngSeed = seed || Math.floor(Math.random() * 1000000);
 
             bag = []; nextQueue = []; canHold = true; heldId = 0;
             ensureQueue(); 
@@ -229,7 +254,9 @@
         });
 
         socket.on('game_ended', (winnerNickname) => {
-            gameStarted = false; RESULT_SCREEN.style.display = 'flex'; DEAD_SCREEN.style.display = 'none';
+            gameStarted = false; 
+            resetInputState();
+            RESULT_SCREEN.style.display = 'flex'; DEAD_SCREEN.style.display = 'none';
             if (winnerNickname === myNickname) document.getElementById('winnerText').innerHTML = "🎉 최후의 1인 우승! 🎉";
             else document.getElementById('winnerText').innerHTML = `우승자: ${winnerNickname}`;
             setTimeout(() => { RESULT_SCREEN.style.display = 'none'; LOBBY_SCREEN.style.display = 'flex'; document.getElementById('lobbyStatusText').innerText = "호스트가 게임을 시작할 때까지 대기 중..."; }, 5000);
@@ -307,7 +334,6 @@
         
         const PIECE_OFFSETS = [ {x: 0, y: 0}, {x: 0, y: 0.5}, {x: 0.5, y: 1}, {x: 0.5, y: 1}, {x: 1, y: 1}, {x: 0.5, y: 1}, {x: 0.5, y: 1}, {x: 0.5, y: 1} ];
 
-        // ★ 공식 테트리스 (SRS) Wall Kick(벽 차기) 데이터 엔진 장착 ★
         const WALL_KICKS = {
             JLSTZ: {
                 '0_1': [[0,0], [-1,0], [-1, 1], [0,-2], [-1,-2]],
@@ -334,16 +360,24 @@
         function createMatrix(w, h) { return Array.from({length: h}, () => new Array(w).fill(0)); }
         const board = createMatrix(10, 20);
 
-        // rotationIndex가 추가되었습니다. (0: 기본, 1: 우회전, 2: 180도, 3: 좌회전 상태)
         const player = { pos: {x: 3, y: 0}, matrix: null, score: 0, pieceId: 0, lines: 0, level: 0, rotationIndex: 0 };
         let bag = [], nextQueue = []; let canHold = true, heldId = 0;
         let lockDelay = 500, lockTimer = 0, lockResets = 0; let isTouchingGround = false, lastActionWasRotate = false, actionTextTimeout;
-        
-        const keys = { left: false, right: false, down: false }; const keyTimers = { left: 0, right: 0, down: 0 }; const DAS = 150, ARR = 30;  
+
+        function seededRandom() {
+            const a = 1664525;
+            const c = 1013904223;
+            const m = 4294967296;
+            rngSeed = (a * rngSeed + c) % m;
+            return rngSeed / m;
+        }
 
         function fillBag() {
             let tempBag = [1, 2, 3, 4, 5, 6, 7];
-            for (let i = tempBag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [tempBag[i], tempBag[j]] = [tempBag[j], tempBag[i]]; }
+            for (let i = tempBag.length - 1; i > 0; i--) { 
+                const j = Math.floor(seededRandom() * (i + 1)); 
+                [tempBag[i], tempBag[j]] = [tempBag[j], tempBag[i]]; 
+            }
             return tempBag;
         }
 
@@ -354,6 +388,7 @@
             if (!gameStarted) return;
             socket.emit('game_over');
             gameStarted = false; 
+            resetInputState();
             DEAD_SCREEN.style.display = 'flex'; 
             draw();
         }
@@ -362,7 +397,7 @@
             const nextId = getNextPiece();
             player.pieceId = nextId;
             player.matrix = PIECES[nextId].map(row => [...row]);
-            player.rotationIndex = 0; // 새 블록이 나오면 회전 상태 0으로 초기화
+            player.rotationIndex = 0; 
             player.pos.y = 0; 
             player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
             canHold = true; lockTimer = 0; lockResets = 0; isTouchingGround = false; lastActionWasRotate = false;
@@ -387,7 +422,6 @@
         }
 
         function checkTSpin() {
-            // T 블록(ID: 7)이고, 마지막 행동이 회전이었을 때만 판정
             if (player.pieceId !== 7 || !lastActionWasRotate) return false;
             let corners = 0; const x = player.pos.x, y = player.pos.y;
             const checks = [{cx: 0, cy: 0}, {cx: 2, cy: 0}, {cx: 0, cy: 2}, {cx: 2, cy: 2}];
@@ -399,7 +433,8 @@
             let isTopOut = false;
             for (let i = 0; i < lines; i++) {
                 if (board[0].some(cell => cell !== 0)) isTopOut = true;
-                board.shift(); const newLine = new Array(10).fill(8); const emptyHole = Math.floor(Math.random() * 10);
+                board.shift(); const newLine = new Array(10).fill(8); 
+                const emptyHole = Math.floor(seededRandom() * 10);
                 newLine[emptyHole] = 0; board.push(newLine);
             }
             sendBoardUpdate(); 
@@ -434,12 +469,13 @@
                 const comboTable = [0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5];
                 let comboBonus = comboTable[Math.min(currentCombo, 10)];
                 let finalAttack = baseAttack + comboBonus;
-                
+
                 const isPerfectClear = board.every(row => row.every(cell => cell === 0));
                 if (isPerfectClear) {
                     finalAttack += 10;
                     actionMsg += "<br><span style='font-size:26px; color:#ff9ff3; text-shadow: 0 0 10px #ff9ff3;'>PERFECT CLEAR! (+10)</span>";
                 }
+
                 if (currentCombo > 0) actionMsg += `<br><span style='font-size:20px; color:#3498db;'>${currentCombo} COMBO!</span>`;
                 if (actionMsg !== "") showActionText(actionMsg);
                 currentCombo++;
@@ -470,42 +506,35 @@
             if (dir > 0) matrix.forEach(row => row.reverse()); else matrix.reverse();
         }
 
-        // ★ 핵심: SRS 기반 슈퍼 로테이션 함수로 완전 업그레이드 ★
         function playerRotate(dir) {
-            if (player.pieceId === 4) return; // O 블록(네모)은 회전 및 킥 연산을 생략합니다.
+            if (player.pieceId === 4) return; 
 
             const startRot = player.rotationIndex;
-            const endRot = (startRot + dir + 4) % 4; // dir이 1(우회전) 또는 -1(좌회전)
-            const stateKey = `${startRot}_${endRot}`; // 예: "0_1"
+            const endRot = (startRot + dir + 4) % 4; 
+            const stateKey = `${startRot}_${endRot}`; 
             
-            // I 블록은 전용 킥 테이블을 사용하고, 나머지는 일반 킥 테이블을 사용
             const kickTable = (player.pieceId === 1) ? WALL_KICKS.I : WALL_KICKS.JLSTZ;
             const kicks = kickTable[stateKey] || [[0,0]]; 
 
-            // 먼저 블록 자체를 회전시켜 봅니다.
             rotate(player.matrix, dir);
 
-            // 5개의 킥 좌표를 순서대로 테스트하며 비집고 들어갈 틈을 찾습니다.
             for (let i = 0; i < kicks.length; i++) {
                 const [kickX, kickY] = kicks[i];
                 
                 player.pos.x += kickX;
-                player.pos.y -= kickY; // 공식 SRS는 +Y가 위쪽이지만, 캔버스는 +Y가 아래쪽이라 빼줍니다.
+                player.pos.y -= kickY; 
 
                 if (!collide(board, player)) {
-                    // 성공적으로 들어갈 틈을 찾았습니다!
                     player.rotationIndex = endRot;
                     lastActionWasRotate = true;
                     resetLockDelay();
                     return;
                 }
 
-                // 충돌했다면 원상복구하고 다음 킥 좌표를 테스트합니다.
                 player.pos.x -= kickX;
                 player.pos.y += kickY;
             }
 
-            // 5가지 킥 모두 실패했다면, 회전 자체를 취소하고 원래 상태로 되돌립니다.
             rotate(player.matrix, -dir);
         }
 
@@ -516,8 +545,8 @@
 
         function playerDrop() {
             player.pos.y++;
-            if (collide(board, player)) { player.pos.y--; isTouchingGround = true; } 
-            else { lastActionWasRotate = false; isTouchingGround = false; lockTimer = 0; } dropCounter = 0;
+            if (collide(board, player)) { player.pos.y--; isTouchingGround = true; return false; } 
+            else { lastActionWasRotate = false; isTouchingGround = false; lockTimer = 0; dropCounter = 0; return true; }
         }
 
         function hardDrop() { while (!collide(board, player)) { player.pos.y++; } player.pos.y--; lockPiece(); }
@@ -531,7 +560,7 @@
                 const tempId = player.pieceId;
                 player.pieceId = heldId;
                 player.matrix = PIECES[heldId].map(row => [...row]);
-                player.rotationIndex = 0; // 홀드에서 꺼낸 블록도 회전 상태를 0으로 리셋
+                player.rotationIndex = 0; 
                 heldId = tempId;
                 player.pos.y = 0; 
                 player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
@@ -585,11 +614,43 @@
 
         function update(time = performance.now()) {
             if (!gameStarted) return;
-            const deltaTime = time - lastTime; lastTime = time;
+            const deltaTime = Math.min(time - lastTime, 100); // 프레임 드랍 시 과도한 시간 누적 방지
+            lastTime = time;
 
-            if (keys.left) { keyTimers.left += deltaTime; if (keyTimers.left > DAS) { playerMove(-1); keyTimers.left -= ARR; } } else keyTimers.left = 0;
-            if (keys.right) { keyTimers.right += deltaTime; if (keyTimers.right > DAS) { playerMove(1); keyTimers.right -= ARR; } } else keyTimers.right = 0;
-            if (keys.down) { keyTimers.down += deltaTime; if (keyTimers.down > 0) { playerDrop(); keyTimers.down -= (ARR*1.5); player.score += 1; updateScore(); } } else keyTimers.down = 0;
+            // 좌우 이동 처리: 마지막으로 누른 방향(lastHorizontalDir)만 우선 처리하여 충돌 및 쏠림 방지
+            if (lastHorizontalDir === 'left' && keys.left) {
+                keyTimers.left += deltaTime;
+                while (keyTimers.left > DAS) {
+                    if (!playerMove(-1)) {
+                        keyTimers.left = DAS; // 벽에 닿아도 DAS 충전 상태 유지
+                        break;
+                    }
+                    keyTimers.left -= ARR;
+                }
+            } else if (lastHorizontalDir === 'right' && keys.right) {
+                keyTimers.right += deltaTime;
+                while (keyTimers.right > DAS) {
+                    if (!playerMove(1)) {
+                        keyTimers.right = DAS;
+                        break;
+                    }
+                    keyTimers.right -= ARR;
+                }
+            }
+
+            if (keys.down) {
+                keyTimers.down += deltaTime;
+                const softDropInterval = ARR * 1.5;
+                while (keyTimers.down >= softDropInterval) {
+                    if (playerDrop()) {
+                        player.score += 1;
+                        updateScore();
+                    }
+                    keyTimers.down -= softDropInterval;
+                }
+            } else {
+                keyTimers.down = 0;
+            }
 
             let elapsedMinutes = (time - gameStartTime) / 60000;
             let timeMultiplier = Math.max(0.3, 1 - (elapsedMinutes * 0.1));
@@ -610,22 +671,83 @@
             draw(); requestAnimationFrame(update);
         }
 
+        // 키보드 누름 이벤트
         document.addEventListener('keydown', event => {
             if (!gameStarted) return;
-            if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
+            
+            const preventKeys = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight'];
+            if (preventKeys.includes(event.code)) event.preventDefault();
+
+            // Alt 키 등으로 브라우저 메뉴 포커스가 뺏길 위험이 있을 때 입력 초기화
+            if (event.code.startsWith('Alt')) {
+                resetInputState();
+                return;
+            }
+
             const code = event.code;
-            if (code === 'ArrowLeft') { if (!keys.left) { playerMove(-1); keys.left = true; keyTimers.left = 0; } }
-            else if (code === 'ArrowRight') { if (!keys.right) { playerMove(1); keys.right = true; keyTimers.right = 0; } }
-            else if (code === 'ArrowDown') { if (!keys.down) { playerDrop(); keys.down = true; keyTimers.down = 0; } }
+            if (code === 'ArrowLeft') { 
+                if (!keys.left) { 
+                    keys.left = true; 
+                    lastHorizontalDir = 'left';
+                    keyTimers.left = 0; 
+                    playerMove(-1); 
+                } 
+            }
+            else if (code === 'ArrowRight') { 
+                if (!keys.right) { 
+                    keys.right = true; 
+                    lastHorizontalDir = 'right';
+                    keyTimers.right = 0; 
+                    playerMove(1); 
+                } 
+            }
+            else if (code === 'ArrowDown') { 
+                if (!keys.down) { 
+                    keys.down = true; 
+                    keyTimers.down = 0; 
+                    if (playerDrop()) {
+                        player.score += 1;
+                        updateScore();
+                    }
+                } 
+            }
             else if (code === 'Space' && !event.repeat) hardDrop();
             else if ((code === 'ArrowUp' || code === 'KeyX') && !event.repeat) playerRotate(1);
             else if ((code.startsWith('Control') || code === 'KeyZ') && !event.repeat) playerRotate(-1);
             else if ((code.startsWith('Shift') || code === 'KeyC') && !event.repeat) holdPiece();
         });
 
+        // 키보드 뗌 이벤트 (게임 종료 상태여도 무조건 키 해제를 인식하도록 수정)
         document.addEventListener('keyup', event => {
-            if (!gameStarted) return; const code = event.code;
-            if (code === 'ArrowLeft') keys.left = false; else if (code === 'ArrowRight') keys.right = false; else if (code === 'ArrowDown') keys.down = false;
+            const code = event.code;
+            if (code === 'ArrowLeft') {
+                keys.left = false;
+                keyTimers.left = 0;
+                if (keys.right) {
+                    lastHorizontalDir = 'right';
+                    keyTimers.right = 0;
+                } else {
+                    lastHorizontalDir = null;
+                }
+            } else if (code === 'ArrowRight') {
+                keys.right = false;
+                keyTimers.right = 0;
+                if (keys.left) {
+                    lastHorizontalDir = 'left';
+                    keyTimers.left = 0;
+                } else {
+                    lastHorizontalDir = null;
+                }
+            } else if (code === 'ArrowDown') {
+                keys.down = false;
+                keyTimers.down = 0;
+            }
+        });
+
+        // 브라우저 창 밖을 클릭하거나 탭을 전환할 때 키 고착 방지
+        window.addEventListener('blur', resetInputState);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) resetInputState();
         });
 
     </script>
