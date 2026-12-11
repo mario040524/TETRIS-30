@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-    <title>6학년 1반 TETRIS</title>
+    <title>6학년 1반 테트리스</title>
     <style>
         body { 
             background-color: #2c3e50; color: white; display: flex; 
@@ -494,8 +494,18 @@
             [[0,7,0], [7,7,7], [0,0,0]]                    // T
         ];
 
-        // 시인성이 뛰어난 파스텔·비비드 톤 블록 팔레트
-        const COLORS = [null, '#00d2d3', '#2e86de', '#ff9f43', '#feca57', '#1dd1a1', '#ff6b6b', '#a55eea', '#636e72'];
+        // 공식 테트리스 가이드라인(Tetris Guideline) 정통 블록 색상
+        const COLORS = [
+            null,
+            '#00F0F0', // 1: I 블록 (시안 / 하늘색)
+            '#0044FF', // 2: J 블록 (파란색)
+            '#FF8800', // 3: L 블록 (주황색)
+            '#FFE600', // 4: O 블록 (노란색)
+            '#00E600', // 5: S 블록 (초록색)
+            '#FF1A1A', // 6: Z 블록 (빨간색)
+            '#A000F0', // 7: T 블록 (보라색)
+            '#636e72'  // 8: 쓰레기 블록 (회색)
+        ];
         
         const PIECE_OFFSETS = [ 
             {x: 0, y: 0}, {x: 0, y: 0.5}, {x: 0.5, y: 1}, {x: 0.5, y: 1}, 
