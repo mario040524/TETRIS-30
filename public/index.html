@@ -29,7 +29,12 @@
             height: 0%; transition: height 0.3s ease-out;
         }
 
-        canvas { background-color: #141824; border: 4px solid #ecf0f1; box-shadow: 0 0 20px rgba(0,0,0,0.5); display: block; transition: border-color 0.2s, box-shadow 0.2s; }
+        /* 딥 다크 네이비 보드 배경 및 위기 모드 테두리 애니메이션 */
+        canvas { 
+            background-color: #141824; border: 4px solid #576574; 
+            box-shadow: 0 0 20px rgba(0,0,0,0.6); display: block; 
+            transition: border-color 0.2s, box-shadow 0.2s; 
+        }
         #gameBoard.danger-mode {
             border-color: #ff4757;
             box-shadow: 0 0 25px rgba(255, 71, 87, 0.95);
@@ -45,11 +50,18 @@
         .ko-display { font-size: 28px; font-weight: 900; color: #e74c3c; margin: 5px 0; }
         .badge-info { font-size: 13px; color: #3498db; font-weight: bold; background: #222; padding: 5px; border-radius: 4px; }
         
+        /* 가시성을 극대화한 액션 텍스트 (짙은 어두운 배경 박스 + 검은 외곽선) */
         #actionText {
             position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%);
-            font-size: 24px; font-weight: 900; color: #e74c3c; text-shadow: 2px 2px 0 #000, -2px -2px 0 #fff;
+            font-size: 22px; font-weight: 900; color: #ff6b6b;
+            background: rgba(9, 12, 21, 0.88); padding: 10px 18px; border-radius: 10px;
+            border: 1px solid #2f3640;
+            -webkit-text-stroke: 3px #090c15;
+            paint-order: stroke fill;
+            text-shadow: 0 3px 6px rgba(0, 0, 0, 0.95);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.75);
             opacity: 0; transition: opacity 0.5s ease-out, transform 0.5s ease-out; pointer-events: none;
-            white-space: nowrap; z-index: 5; text-align: center; line-height: 1.2;
+            white-space: nowrap; z-index: 5; text-align: center; line-height: 1.3;
         }
         .show-text { opacity: 1 !important; transform: translate(-50%, -60%) !important; }
 
@@ -73,8 +85,8 @@
         .overlay button.start-btn:hover { background-color: #c0392b; }
 
         #targetDisplay {
-            margin-top: 20px; font-size: 14px; font-weight: bold; color: #e74c3c;
-            background: #222; padding: 10px 5px; border-radius: 5px; border: 1px solid #e74c3c;
+            margin-top: 20px; font-size: 14px; font-weight: bold; color: #ff7675;
+            background: #1a1f2c; padding: 10px 5px; border-radius: 5px; border: 1px solid #e74c3c;
         }
 
         #changeTargetBtn {
@@ -98,7 +110,7 @@
         .enemy-box { background: #000; border: 2px solid #555; position: relative; }
         .enemy-box.is-target { border-color: #e74c3c; box-shadow: 0 0 10px #e74c3c; }
         .enemy-box canvas { display: block; }
-        .enemy-id { font-size: 11px; color: #ccc; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .enemy-id { font-size: 11px; color: #ecf0f1; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     </style>
 </head>
 <body>
@@ -108,9 +120,9 @@
             <div class="side-panel">
                 <h3>HOLD</h3>
                 <canvas id="holdBoard" width="120" height="120"></canvas>
-                <h3>SCORE</h3>
+                <h3 style="margin-top: 20px;">SCORE</h3>
                 <div id="score" class="score-display">0</div>
-                <h3>K.O.</h3>
+                <h3 style="margin-top: 20px;">K.O.</h3>
                 <div id="koDisplay" class="ko-display">0</div>
                 <div id="badgeDisplay" class="badge-info">Lv.0 (+0%)</div>
             </div>
@@ -161,6 +173,7 @@
     <script>
         const socket = io(); 
         
+        // 게임 상태 전역 변수
         let pendingGarbage = 0; 
         let myTargetId = null; 
         let myKOs = 0; 
@@ -174,9 +187,10 @@
         let lastTime = 0;
         let gameStartTime = 0;
 
-        // 동일 시드 동기화를 위한 난수 제어 엔진 변수
+        // 동일 시드 동기화를 위한 난수 제어 변수
         let rngSeed = 1;
 
+        // DOM 요소 참조
         const GARBAGE_METER = document.getElementById('garbageMeter');
         const TARGET_DISPLAY = document.getElementById('targetDisplay');
         const CHANGE_TARGET_BTN = document.getElementById('changeTargetBtn');
@@ -194,7 +208,9 @@
         const NICKNAME_INPUT = document.getElementById('nicknameInput');
         const HOST_START_BTN = document.getElementById('hostStartBtn');
 
-        // 타겟 변경 버튼 3초 쿨타임 관리
+        // ==========================================
+        // 타겟 변경 버튼 및 3초 쿨타임 제어
+        // ==========================================
         let targetCooldownTimer = null;
         let isTargetOnCooldown = false;
 
@@ -230,16 +246,17 @@
 
         CHANGE_TARGET_BTN.addEventListener('click', () => {
             requestChangeTarget();
-            CHANGE_TARGET_BTN.blur(); // 클릭 후 스페이스바 누를 때 버튼이 다시 눌리는 현상 방지
+            CHANGE_TARGET_BTN.blur(); // 클릭 후 Space 키 입력 시 버튼 재실행 방지
         });
 
+        // ==========================================
         // 키 입력 상태 및 우선순위(SOCD) 관리
+        // ==========================================
         const keys = { left: false, right: false, down: false };
         const keyTimers = { left: 0, right: 0, down: 0 };
-        let lastHorizontalDir = null; // 'left' 또는 'right' (마지막으로 누른 방향 우선)
+        let lastHorizontalDir = null; // 'left' 또는 'right'
         const DAS = 150, ARR = 30;
 
-        // 키 쏠림(고착) 방지를 위한 입력 상태 강제 초기화 함수
         function resetInputState() {
             keys.left = false;
             keys.right = false;
@@ -250,7 +267,12 @@
             lastHorizontalDir = null;
         }
 
-        function updateScore() { document.getElementById('score').innerText = player.score; }
+        // ==========================================
+        // UI 업데이트 및 소켓 이벤트 수신
+        // ==========================================
+        function updateScore() { 
+            document.getElementById('score').innerText = player.score; 
+        }
 
         function updateBadgeUI() {
             if (myKOs >= 10) myBadgeLevel = 4; 
@@ -275,6 +297,10 @@
             LOBBY_SCREEN.style.display = 'flex';
         });
 
+        NICKNAME_INPUT.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') JOIN_BTN.click();
+        });
+
         socket.on('joined', (data) => {
             isHost = data.isHost;
             if (isHost) HOST_START_BTN.style.display = 'inline-block';
@@ -283,26 +309,40 @@
             }
         });
 
-        socket.on('host_assigned', () => { isHost = true; HOST_START_BTN.style.display = 'inline-block'; });
-        HOST_START_BTN.addEventListener('click', () => { socket.emit('start_game'); });
+        socket.on('host_assigned', () => { 
+            isHost = true; 
+            HOST_START_BTN.style.display = 'inline-block'; 
+        });
+
+        HOST_START_BTN.addEventListener('click', () => { 
+            socket.emit('start_game'); 
+        });
 
         socket.on('game_started', (seed) => {
             LOBBY_SCREEN.style.display = 'none';
             DEAD_SCREEN.style.display = 'none';
             RESULT_SCREEN.style.display = 'none';
             
-            // 라운드 시작 시 이전 라운드에서 눌려있던 잔여 키 상태 초기화
             resetInputState();
             
             board.forEach(row => row.fill(0));
-            player.score = 0; player.lines = 0; player.level = 0;
-            myKOs = 0; currentCombo = 0; b2bActive = false; pendingGarbage = 0;
+            player.score = 0; 
+            player.lines = 0; 
+            player.level = 0;
+            myKOs = 0; 
+            currentCombo = 0; 
+            b2bActive = false; 
+            pendingGarbage = 0;
             
-            updateBadgeUI(); updateGarbageMeter();
+            updateBadgeUI(); 
+            updateGarbageMeter();
 
             rngSeed = seed || Math.floor(Math.random() * 1000000);
 
-            bag = []; nextQueue = []; canHold = true; heldId = 0;
+            bag = []; 
+            nextQueue = []; 
+            canHold = true; 
+            heldId = 0;
             ensureQueue(); 
             resetPlayer(); 
             updateScore(); 
@@ -320,20 +360,44 @@
             gameStarted = false; 
             resetInputState();
             resetTargetButton(false);
-            RESULT_SCREEN.style.display = 'flex'; DEAD_SCREEN.style.display = 'none';
-            if (winnerNickname === myNickname) document.getElementById('winnerText').innerHTML = "🎉 최후의 1인 우승! 🎉";
-            else document.getElementById('winnerText').innerHTML = `우승자: ${winnerNickname}`;
-            setTimeout(() => { RESULT_SCREEN.style.display = 'none'; LOBBY_SCREEN.style.display = 'flex'; document.getElementById('lobbyStatusText').innerText = "호스트가 게임을 시작할 때까지 대기 중..."; }, 5000);
+            updateDangerState();
+            RESULT_SCREEN.style.display = 'flex'; 
+            DEAD_SCREEN.style.display = 'none';
+            
+            if (winnerNickname === myNickname) {
+                document.getElementById('winnerText').innerHTML = "🎉 최후의 1인 우승! 🎉";
+            } else {
+                document.getElementById('winnerText').innerHTML = `우승자: ${winnerNickname}`;
+            }
+            
+            setTimeout(() => { 
+                RESULT_SCREEN.style.display = 'none'; 
+                LOBBY_SCREEN.style.display = 'flex'; 
+                document.getElementById('lobbyStatusText').innerText = "호스트가 게임을 시작할 때까지 대기 중..."; 
+            }, 5000);
         });
 
         socket.on('target_updated', (targetData) => {
             myTargetId = targetData.id;
-            if (targetData.id) TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#2ecc71;">${targetData.nickname}</span>`;
-            else TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#bdc3c7;">생존자 없음</span>`;
+            if (targetData.id) {
+                TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#2ecc71;">${targetData.nickname}</span>`;
+            } else {
+                TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#bdc3c7;">생존자 없음</span>`;
+            }
         });
 
-        socket.on('receive_garbage', (lines) => { if (gameStarted) { pendingGarbage += lines; updateGarbageMeter(); } });
-        socket.on('ko_earned', (totalKOs) => { myKOs = totalKOs; updateBadgeUI(); showActionText("K.O. !!"); });
+        socket.on('receive_garbage', (lines) => { 
+            if (gameStarted) { 
+                pendingGarbage += lines; 
+                updateGarbageMeter(); 
+            } 
+        });
+
+        socket.on('ko_earned', (totalKOs) => { 
+            myKOs = totalKOs; 
+            updateBadgeUI(); 
+            showActionText("K.O. !!"); 
+        });
 
         socket.on('update_minimaps', (serverPlayers) => {
             ENEMIES_GRID.innerHTML = ''; 
@@ -349,19 +413,29 @@
             else if (opponentCount <= 15) blockSize = 5; 
             else blockSize = 3;                          
 
-            const canvWidth = blockSize * 10; const canvHeight = blockSize * 20;
+            const canvWidth = blockSize * 10; 
+            const canvHeight = blockSize * 20;
 
             for (let id of opponentIds) {
                 let p = serverPlayers[id];
-                const wrapper = document.createElement('div'); wrapper.className = 'enemy-wrapper';
-                const box = document.createElement('div'); box.className = 'enemy-box' + (myTargetId === id ? ' is-target' : '');
-                box.style.width = canvWidth + 'px'; box.style.height = canvHeight + 'px';
+                const wrapper = document.createElement('div'); 
+                wrapper.className = 'enemy-wrapper';
+                
+                const box = document.createElement('div'); 
+                box.className = 'enemy-box' + (myTargetId === id ? ' is-target' : '');
+                box.style.width = canvWidth + 'px'; 
+                box.style.height = canvHeight + 'px';
 
-                const canv = document.createElement('canvas'); canv.width = canvWidth; canv.height = canvHeight; 
-                const cCtx = canv.getContext('2d'); cCtx.fillStyle = '#000'; cCtx.fillRect(0, 0, canvWidth, canvHeight);
+                const canv = document.createElement('canvas'); 
+                canv.width = canvWidth; 
+                canv.height = canvHeight; 
+                const cCtx = canv.getContext('2d'); 
+                cCtx.fillStyle = '#000'; 
+                cCtx.fillRect(0, 0, canvWidth, canvHeight);
                 
                 if (!p.isAlive) {
-                    cCtx.fillStyle = 'rgba(255, 0, 0, 0.3)'; cCtx.fillRect(0, 0, canvWidth, canvHeight);
+                    cCtx.fillStyle = 'rgba(255, 0, 0, 0.3)'; 
+                    cCtx.fillRect(0, 0, canvWidth, canvHeight);
                 } else {
                     cCtx.fillStyle = (myTargetId === id) ? '#e74c3c' : '#bdc3c7'; 
                     if (p.board) {
@@ -369,15 +443,23 @@
                             for (let x = 0; x < 10; x++) {
                                 if (p.board[y][x] === 1) {
                                     cCtx.fillRect(x * blockSize, y * blockSize, blockSize, blockSize);
-                                    cCtx.strokeStyle = '#000'; cCtx.lineWidth = 0.5; cCtx.strokeRect(x * blockSize, y * blockSize, blockSize, blockSize);
+                                    cCtx.strokeStyle = '#000'; 
+                                    cCtx.lineWidth = 0.5; 
+                                    cCtx.strokeRect(x * blockSize, y * blockSize, blockSize, blockSize);
                                 }
                             }
                         }
                     }
                 }
-                const name = document.createElement('div'); name.className = 'enemy-id'; name.style.maxWidth = canvWidth + 'px'; 
+                const name = document.createElement('div'); 
+                name.className = 'enemy-id'; 
+                name.style.maxWidth = canvWidth + 'px'; 
                 name.innerHTML = `${p.nickname}<br><span style="color:#f1c40f">★${p.koCount}</span>`;
-                box.appendChild(canv); wrapper.appendChild(box); wrapper.appendChild(name); ENEMIES_GRID.appendChild(wrapper);
+                
+                box.appendChild(canv); 
+                wrapper.appendChild(box); 
+                wrapper.appendChild(name); 
+                ENEMIES_GRID.appendChild(wrapper);
             }
         });
 
@@ -387,17 +469,40 @@
             socket.emit('board_update', compressed);
         }
 
-        const canvas = document.getElementById('gameBoard'); const ctx = canvas.getContext('2d');
-        const holdCanvas = document.getElementById('holdBoard'); const holdCtx = holdCanvas.getContext('2d');
-        const nextCanvas = document.getElementById('nextBoard'); const nextCtx = nextCanvas.getContext('2d');
+        // ==========================================
+        // 테트리스 코어 엔진 및 SRS 데이터
+        // ==========================================
+        const canvas = document.getElementById('gameBoard'); 
+        const ctx = canvas.getContext('2d');
+        const holdCanvas = document.getElementById('holdBoard'); 
+        const holdCtx = holdCanvas.getContext('2d');
+        const nextCanvas = document.getElementById('nextBoard'); 
+        const nextCtx = nextCanvas.getContext('2d');
         
-        ctx.scale(30, 30); holdCtx.scale(30, 30); nextCtx.scale(30, 30);
+        ctx.scale(30, 30); 
+        holdCtx.scale(30, 30); 
+        nextCtx.scale(30, 30);
 
-        const PIECES = [ [], [[0,0,0,0], [1,1,1,1], [0,0,0,0], [0,0,0,0]], [[2,0,0], [2,2,2], [0,0,0]], [[0,0,3], [3,3,3], [0,0,0]], [[4,4], [4,4]], [[0,5,5], [5,5,0], [0,0,0]], [[6,6,0], [0,6,6], [0,0,0]], [[0,7,0], [7,7,7], [0,0,0]] ];
-        const COLORS = [null, '#00FFFF', '#0000FF', '#FFA500', '#FFFF00', '#00FF00', '#FF0000', '#800080', '#555555'];
+        const PIECES = [ 
+            [], 
+            [[0,0,0,0], [1,1,1,1], [0,0,0,0], [0,0,0,0]], // I
+            [[2,0,0], [2,2,2], [0,0,0]],                   // J
+            [[0,0,3], [3,3,3], [0,0,0]],                   // L
+            [[4,4], [4,4]],                               // O
+            [[0,5,5], [5,5,0], [0,0,0]],                   // S
+            [[6,6,0], [0,6,6], [0,0,0]],                   // Z
+            [[0,7,0], [7,7,7], [0,0,0]]                    // T
+        ];
+
+        // 시인성이 뛰어난 파스텔·비비드 톤 블록 팔레트
+        const COLORS = [null, '#00d2d3', '#2e86de', '#ff9f43', '#feca57', '#1dd1a1', '#ff6b6b', '#a55eea', '#636e72'];
         
-        const PIECE_OFFSETS = [ {x: 0, y: 0}, {x: 0, y: 0.5}, {x: 0.5, y: 1}, {x: 0.5, y: 1}, {x: 1, y: 1}, {x: 0.5, y: 1}, {x: 0.5, y: 1}, {x: 0.5, y: 1} ];
+        const PIECE_OFFSETS = [ 
+            {x: 0, y: 0}, {x: 0, y: 0.5}, {x: 0.5, y: 1}, {x: 0.5, y: 1}, 
+            {x: 1, y: 1}, {x: 0.5, y: 1}, {x: 0.5, y: 1}, {x: 0.5, y: 1} 
+        ];
 
+        // 공식 테트리스 (SRS) Wall Kick(벽 차기) 좌표 테이블
         const WALL_KICKS = {
             JLSTZ: {
                 '0_1': [[0,0], [-1,0], [-1, 1], [0,-2], [-1,-2]],
@@ -421,13 +526,18 @@
             }
         };
 
-        function createMatrix(w, h) { return Array.from({length: h}, () => new Array(w).fill(0)); }
+        function createMatrix(w, h) { 
+            return Array.from({length: h}, () => new Array(w).fill(0)); 
+        }
         const board = createMatrix(10, 20);
 
         const player = { pos: {x: 3, y: 0}, matrix: null, score: 0, pieceId: 0, lines: 0, level: 0, rotationIndex: 0 };
-        let bag = [], nextQueue = []; let canHold = true, heldId = 0;
-        let lockDelay = 500, lockTimer = 0, lockResets = 0; let isTouchingGround = false, lastActionWasRotate = false, actionTextTimeout;
+        let bag = [], nextQueue = [];
+        let canHold = true, heldId = 0;
+        let lockDelay = 500, lockTimer = 0, lockResets = 0;
+        let isTouchingGround = false, lastActionWasRotate = false, actionTextTimeout;
 
+        // 시드 기반 의사 난수 생성기 (모든 플레이어 동일 블록 순서 보장)
         function seededRandom() {
             const a = 1664525;
             const c = 1013904223;
@@ -438,54 +548,53 @@
 
         function fillBag() {
             let tempBag = [1, 2, 3, 4, 5, 6, 7];
-            for (let i = tempBag.length - 1; i > 0; i--) { 
-                const j = Math.floor(seededRandom() * (i + 1)); 
-                [tempBag[i], tempBag[j]] = [tempBag[j], tempBag[i]]; 
+            for (let i = tempBag.length - 1; i > 0; i--) {
+                const j = Math.floor(seededRandom() * (i + 1));
+                [tempBag[i], tempBag[j]] = [tempBag[j], tempBag[i]];
             }
             return tempBag;
         }
 
-        function ensureQueue() { while (nextQueue.length < 5) { if (bag.length === 0) bag = fillBag(); nextQueue.push({ id: bag.pop() }); } }
-        function getNextPiece() { ensureQueue(); return nextQueue.shift().id; }
+        function ensureQueue() {
+            while (nextQueue.length < 5) {
+                if (bag.length === 0) bag = fillBag();
+                nextQueue.push({ id: bag.pop() });
+            }
+        }
+
+        function getNextPiece() { 
+            ensureQueue(); 
+            return nextQueue.shift().id; 
+        }
 
         function triggerGameOver() {
             if (!gameStarted) return;
             socket.emit('game_over');
-            gameStarted = false; 
+            gameStarted = false;
             resetInputState();
             resetTargetButton(false);
-            canvas.classList.remove('danger-mode');
-            DEAD_SCREEN.style.display = 'flex'; 
+            updateDangerState();
+            DEAD_SCREEN.style.display = 'flex';
             draw();
-        }
-
-        // 현재 쌓인 블록의 최고 층수(0~20) 계산
-        function getBoardHeight() {
-            const highestRow = board.findIndex(row => row.some(cell => cell !== 0));
-            return highestRow === -1 ? 0 : 20 - highestRow;
-        }
-
-        // 14층 이상 위기 상태(Danger Mode) 판별 및 보드 테두리 경고 연출
-        function updateDangerState() {
-            const isDanger = gameStarted && getBoardHeight() >= 14;
-            if (isDanger) {
-                canvas.classList.add('danger-mode');
-            } else {
-                canvas.classList.remove('danger-mode');
-            }
-            return isDanger;
         }
 
         function resetPlayer() {
             const nextId = getNextPiece();
             player.pieceId = nextId;
             player.matrix = PIECES[nextId].map(row => [...row]);
-            player.rotationIndex = 0; 
-            player.pos.y = 0; 
+            player.rotationIndex = 0;
+            player.pos.y = 0;
             player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
-            canHold = true; lockTimer = 0; lockResets = 0; isTouchingGround = false; lastActionWasRotate = false;
+            canHold = true; 
+            lockTimer = 0; 
+            lockResets = 0; 
+            isTouchingGround = false; 
+            lastActionWasRotate = false;
 
-            if (collide(board, player)) { triggerGameOver(); return false; }
+            if (collide(board, player)) { 
+                triggerGameOver(); 
+                return false; 
+            }
             return true;
         }
 
@@ -493,22 +602,48 @@
             const m = obj.matrix, o = obj.pos;
             for (let y = 0; y < m.length; ++y) {
                 for (let x = 0; x < m[y].length; ++x) {
-                    if (m[y][x] !== 0 && (board[y + o.y] === undefined || board[y + o.y][x + o.x] === undefined || board[y + o.y][x + o.x] !== 0)) return true;
+                    if (m[y][x] !== 0 && (board[y + o.y] === undefined || board[y + o.y][x + o.x] === undefined || board[y + o.y][x + o.x] !== 0)) {
+                        return true;
+                    }
                 }
             }
             return false;
         }
 
+        function getBoardHeight() {
+            const highestRow = board.findIndex(row => row.some(cell => cell !== 0));
+            return highestRow === -1 ? 0 : 20 - highestRow;
+        }
+
+        function updateDangerState() {
+            if (gameStarted && getBoardHeight() >= 14) {
+                canvas.classList.add('danger-mode');
+            } else {
+                canvas.classList.remove('danger-mode');
+            }
+        }
+
         function showActionText(text) {
-            ACTION_TEXT.innerHTML = text; ACTION_TEXT.classList.remove('show-text'); void ACTION_TEXT.offsetWidth; ACTION_TEXT.classList.add('show-text');
-            clearTimeout(actionTextTimeout); actionTextTimeout = setTimeout(() => { ACTION_TEXT.classList.remove('show-text'); }, 1500);
+            ACTION_TEXT.innerHTML = text; 
+            ACTION_TEXT.classList.remove('show-text'); 
+            void ACTION_TEXT.offsetWidth; 
+            ACTION_TEXT.classList.add('show-text');
+            clearTimeout(actionTextTimeout); 
+            actionTextTimeout = setTimeout(() => { 
+                ACTION_TEXT.classList.remove('show-text'); 
+            }, 1500);
         }
 
         function checkTSpin() {
             if (player.pieceId !== 7 || !lastActionWasRotate) return false;
-            let corners = 0; const x = player.pos.x, y = player.pos.y;
+            let corners = 0; 
+            const x = player.pos.x, y = player.pos.y;
             const checks = [{cx: 0, cy: 0}, {cx: 2, cy: 0}, {cx: 0, cy: 2}, {cx: 2, cy: 2}];
-            checks.forEach(c => { const checkX = x + c.cx; const checkY = y + c.cy; if (checkY >= 20 || checkX < 0 || checkX >= 10 || board[checkY][checkX] !== 0) corners++; });
+            checks.forEach(c => { 
+                const checkX = x + c.cx; 
+                const checkY = y + c.cy; 
+                if (checkY >= 20 || checkX < 0 || checkX >= 10 || board[checkY][checkX] !== 0) corners++; 
+            });
             return corners >= 3;
         }
 
@@ -516,106 +651,159 @@
             let isTopOut = false;
             for (let i = 0; i < lines; i++) {
                 if (board[0].some(cell => cell !== 0)) isTopOut = true;
-                board.shift(); const newLine = new Array(10).fill(8); 
+                board.shift(); 
+                const newLine = new Array(10).fill(8);
                 const emptyHole = Math.floor(seededRandom() * 10);
-                newLine[emptyHole] = 0; board.push(newLine);
+                newLine[emptyHole] = 0; 
+                board.push(newLine);
             }
-            sendBoardUpdate(); 
+            sendBoardUpdate();
             if (isTopOut) triggerGameOver();
         }
 
         function lockPiece() {
             const isTSpin = checkTSpin();
-            player.matrix.forEach((row, y) => { row.forEach((value, x) => { if (value !== 0) board[y + player.pos.y][x + player.pos.x] = value; }); });
+            player.matrix.forEach((row, y) => { 
+                row.forEach((value, x) => { 
+                    if (value !== 0) board[y + player.pos.y][x + player.pos.x] = value; 
+                }); 
+            });
 
-            // 줄을 지우기 직전의 높이를 기준으로 위기 상황 여부 판정
+            // 14층 이상 위기 상태였는지 기록
             const wasInDanger = getBoardHeight() >= 14;
 
             let clearedLines = 0;
             for (let y = board.length - 1; y >= 0; --y) {
                 let isFull = true;
-                for (let x = 0; x < board[y].length; ++x) { if (board[y][x] === 0) { isFull = false; break; } }
-                if (isFull) { const row = board.splice(y, 1)[0].fill(0); board.unshift(row); ++y; clearedLines++; }
+                for (let x = 0; x < board[y].length; ++x) { 
+                    if (board[y][x] === 0) { isFull = false; break; } 
+                }
+                if (isFull) { 
+                    const row = board.splice(y, 1)[0].fill(0); 
+                    board.unshift(row); 
+                    ++y; 
+                    clearedLines++; 
+                }
             }
 
             if (clearedLines > 0) {
-                player.lines += clearedLines; player.level = Math.floor(player.lines / 10);
-                let baseAttack = 0; let isDifficultClear = false; let actionMsg = "";
+                player.lines += clearedLines; 
+                player.level = Math.floor(player.lines / 10);
+                let baseAttack = 0; 
+                let isDifficultClear = false; 
+                let actionMsg = "";
+
                 if (isTSpin) {
-                    actionMsg = `T-SPIN ${['','SINGLE','DOUBLE','TRIPLE'][clearedLines]}!`; baseAttack = clearedLines * 2; isDifficultClear = true; player.score += clearedLines * 1200;
+                    actionMsg = `T-SPIN ${['','SINGLE','DOUBLE','TRIPLE'][clearedLines]}!`; 
+                    baseAttack = clearedLines * 2; 
+                    isDifficultClear = true; 
+                    player.score += clearedLines * 1200;
                 } else {
-                    if (clearedLines === 4) { actionMsg = "TETRIS!"; baseAttack = 4; isDifficultClear = true; } 
-                    else if (clearedLines >= 2) { baseAttack = clearedLines - 1; }
+                    if (clearedLines === 4) { 
+                        actionMsg = "TETRIS!"; 
+                        baseAttack = 4; 
+                        isDifficultClear = true; 
+                    } else if (clearedLines >= 2) { 
+                        baseAttack = clearedLines - 1; 
+                    }
                     player.score += [0, 100, 300, 500, 800][clearedLines];
                 }
 
-                if (isDifficultClear) { if (b2bActive) { baseAttack += 1; actionMsg += "<br><span style='font-size:16px; color:#f1c40f;'>Back-to-Back!</span>"; } b2bActive = true; } 
-                else { b2bActive = false; }
+                if (isDifficultClear) { 
+                    if (b2bActive) { 
+                        baseAttack += 1; 
+                        actionMsg += "<br><span style='font-size:15px; color:#f1c40f;'>Back-to-Back!</span>"; 
+                    } 
+                    b2bActive = true; 
+                } else { 
+                    b2bActive = false; 
+                }
 
                 const comboTable = [0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5];
                 let comboBonus = comboTable[Math.min(currentCombo, 10)];
                 let finalAttack = baseAttack + comboBonus;
 
-                // ★ 높이 위기 보너스: 14층 이상 위기 상태에서 줄 제거 시 추가 공격력 +2줄 ★
+                // 높이 위기 보너스 (+2줄)
                 if (wasInDanger) {
                     finalAttack += 2;
-                    const dangerTag = "<span style='font-size:18px; color:#ff4757; text-shadow: 0 0 8px #000;'>DANGER BONUS! (+2)</span>";
-                    actionMsg = actionMsg ? `${actionMsg}<br>${dangerTag}` : dangerTag;
+                    actionMsg += (actionMsg ? "<br>" : "") + "<span style='font-size:16px; color:#ff4757;'>DANGER BONUS! (+2)</span>";
                 }
 
+                // 퍼펙트 클리어 보너스 (+10줄)
                 const isPerfectClear = board.every(row => row.every(cell => cell === 0));
                 if (isPerfectClear) {
                     finalAttack += 10;
-                    actionMsg += "<br><span style='font-size:26px; color:#ff9ff3; text-shadow: 0 0 10px #ff9ff3;'>PERFECT CLEAR! (+10)</span>";
+                    actionMsg += (actionMsg ? "<br>" : "") + "<span style='font-size:20px; color:#ff9ff3;'>PERFECT CLEAR! (+10)</span>";
                 }
 
-                if (currentCombo > 0) actionMsg += `<br><span style='font-size:20px; color:#3498db;'>${currentCombo} COMBO!</span>`;
+                if (currentCombo > 0) {
+                    actionMsg += (actionMsg ? "<br>" : "") + `<span style='font-size:17px; color:#54a0ff;'>${currentCombo} COMBO!</span>`;
+                }
                 if (actionMsg !== "") showActionText(actionMsg);
                 currentCombo++;
 
-                if (finalAttack > 0 && myBadgeLevel > 0) finalAttack += Math.ceil(finalAttack * (myBadgeLevel * 0.25));
+                if (finalAttack > 0 && myBadgeLevel > 0) {
+                    finalAttack += Math.ceil(finalAttack * (myBadgeLevel * 0.25));
+                }
 
                 if (finalAttack > 0) {
                     if (pendingGarbage > 0) {
-                        if (finalAttack >= pendingGarbage) { finalAttack -= pendingGarbage; pendingGarbage = 0; } 
-                        else { pendingGarbage -= finalAttack; finalAttack = 0; } updateGarbageMeter();
+                        if (finalAttack >= pendingGarbage) { 
+                            finalAttack -= pendingGarbage; 
+                            pendingGarbage = 0; 
+                        } else { 
+                            pendingGarbage -= finalAttack; 
+                            finalAttack = 0; 
+                        } 
+                        updateGarbageMeter();
                     }
                     if (finalAttack > 0) socket.emit('send_attack', finalAttack);
                 }
                 sendBoardUpdate();
-            } 
-            else {
+            } else {
                 currentCombo = 0;
-                if (pendingGarbage > 0) { addGarbageLines(pendingGarbage); pendingGarbage = 0; updateGarbageMeter(); } 
-                else { sendBoardUpdate(); }
+                if (pendingGarbage > 0) { 
+                    addGarbageLines(pendingGarbage); 
+                    pendingGarbage = 0; 
+                    updateGarbageMeter(); 
+                } else { 
+                    sendBoardUpdate(); 
+                }
             }
 
             if (!gameStarted) return;
-            updateScore(); resetPlayer(); dropCounter = 0;
+            updateScore(); 
+            resetPlayer(); 
+            dropCounter = 0;
         }
 
         function rotate(matrix, dir) {
-            for (let y = 0; y < matrix.length; ++y) { for (let x = 0; x < y; ++x) { [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]]; } }
-            if (dir > 0) matrix.forEach(row => row.reverse()); else matrix.reverse();
+            for (let y = 0; y < matrix.length; ++y) { 
+                for (let x = 0; x < y; ++x) { 
+                    [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]]; 
+                } 
+            }
+            if (dir > 0) matrix.forEach(row => row.reverse()); 
+            else matrix.reverse();
         }
 
         function playerRotate(dir) {
-            if (player.pieceId === 4) return; 
+            if (player.pieceId === 4) return;
 
             const startRot = player.rotationIndex;
-            const endRot = (startRot + dir + 4) % 4; 
-            const stateKey = `${startRot}_${endRot}`; 
-            
+            const endRot = (startRot + dir + 4) % 4;
+            const stateKey = `${startRot}_${endRot}`;
+
             const kickTable = (player.pieceId === 1) ? WALL_KICKS.I : WALL_KICKS.JLSTZ;
-            const kicks = kickTable[stateKey] || [[0,0]]; 
+            const kicks = kickTable[stateKey] || [[0,0]];
 
             rotate(player.matrix, dir);
 
             for (let i = 0; i < kicks.length; i++) {
                 const [kickX, kickY] = kicks[i];
-                
+
                 player.pos.x += kickX;
-                player.pos.y -= kickY; 
+                player.pos.y -= kickY;
 
                 if (!collide(board, player)) {
                     player.rotationIndex = endRot;
@@ -632,52 +820,115 @@
         }
 
         function playerMove(dir) {
-            player.pos.x += dir; if (collide(board, player)) { player.pos.x -= dir; return false; }
-            lastActionWasRotate = false; resetLockDelay(); return true;
+            player.pos.x += dir; 
+            if (collide(board, player)) { 
+                player.pos.x -= dir; 
+                return false; 
+            }
+            lastActionWasRotate = false; 
+            resetLockDelay(); 
+            return true;
         }
 
         function playerDrop() {
             player.pos.y++;
-            if (collide(board, player)) { player.pos.y--; isTouchingGround = true; return false; } 
-            else { lastActionWasRotate = false; isTouchingGround = false; lockTimer = 0; dropCounter = 0; return true; }
+            if (collide(board, player)) {
+                player.pos.y--;
+                isTouchingGround = true;
+                dropCounter = 0;
+                return false;
+            } else {
+                lastActionWasRotate = false;
+                isTouchingGround = false;
+                lockTimer = 0;
+                dropCounter = 0;
+                return true;
+            }
         }
 
-        function hardDrop() { while (!collide(board, player)) { player.pos.y++; } player.pos.y--; lockPiece(); }
+        function hardDrop() { 
+            while (!collide(board, player)) { 
+                player.pos.y++; 
+            } 
+            player.pos.y--; 
+            lockPiece(); 
+        }
 
         function holdPiece() {
             if (!canHold) return;
-            if (heldId === 0) { 
-                heldId = player.pieceId; 
-                resetPlayer(); 
+            if (heldId === 0) {
+                heldId = player.pieceId;
+                resetPlayer();
             } else {
                 const tempId = player.pieceId;
                 player.pieceId = heldId;
                 player.matrix = PIECES[heldId].map(row => [...row]);
-                player.rotationIndex = 0; 
+                player.rotationIndex = 0;
                 heldId = tempId;
-                player.pos.y = 0; 
+                player.pos.y = 0;
                 player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
             }
-            canHold = false; lockTimer = 0; isTouchingGround = false;
+            canHold = false; 
+            lockTimer = 0; 
+            isTouchingGround = false;
         }
 
-        function resetLockDelay() { if (isTouchingGround && lockResets < 15) { lockTimer = 0; lockResets++; } }
-        function drawGrid(ctx, w, h) { ctx.strokeStyle = '#252d42'; ctx.lineWidth = 0.05; for(let y=0; y<h; y++) for(let x=0; x<w; x++) ctx.strokeRect(x, y, 1, 1); }
+        function resetLockDelay() { 
+            if (isTouchingGround && lockResets < 15) { 
+                lockTimer = 0; 
+                lockResets++; 
+            } 
+        }
+
+        // ==========================================
+        // 렌더링 (짙은 외곽선 및 고대비 그림자 적용)
+        // ==========================================
+        function drawGrid(ctx, w, h) { 
+            ctx.strokeStyle = '#252d42'; 
+            ctx.lineWidth = 0.05; 
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    ctx.strokeRect(x, y, 1, 1); 
+                }
+            }
+        }
 
         function drawMatrix(matrix, offset, targetCtx = ctx, isGhost = false) {
             matrix.forEach((row, y) => {
                 row.forEach((value, x) => {
                     if (value !== 0) {
-                        targetCtx.fillStyle = COLORS[value]; targetCtx.fillRect(x + offset.x, y + offset.y, 1, 1);
+                        const px = x + offset.x;
+                        const py = y + offset.y;
+
                         if (!isGhost) {
-                            targetCtx.strokeStyle = '#222'; targetCtx.lineWidth = 0.05; targetCtx.strokeRect(x + offset.x, y + offset.y, 1, 1);
+                            // 1. 블록 본체 색상
+                            targetCtx.fillStyle = COLORS[value];
+                            targetCtx.fillRect(px, py, 1, 1);
+
+                            // 2. 상단·좌측 은은한 입체 하이라이트
+                            targetCtx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+                            targetCtx.fillRect(px, py, 1, 0.12);
+                            targetCtx.fillRect(px, py, 0.12, 1);
+
+                            // 3. 밝은 블록끼리도 경계가 또렷하도록 짙은 다크 네이비(#090c15) 외곽선 적용
+                            targetCtx.strokeStyle = '#090c15';
+                            targetCtx.lineWidth = 0.09;
+                            targetCtx.strokeRect(px + 0.045, py + 0.045, 0.91, 0.91);
                         } else {
-                            // 어두운 색 블록의 그림자도 뚜렷하게 보이도록 밝은 테두리 추가
+                            // 그림자(Ghost): 흰색 테두리 대신 어두운 외곽선 + 블록 고유 색상 이중 프레임
                             const prevAlpha = targetCtx.globalAlpha;
-                            targetCtx.globalAlpha = 0.7;
-                            targetCtx.strokeStyle = '#ffffff';
+                            targetCtx.globalAlpha = 0.2;
+                            targetCtx.fillStyle = COLORS[value];
+                            targetCtx.fillRect(px, py, 1, 1);
+
+                            targetCtx.globalAlpha = 0.9;
+                            targetCtx.strokeStyle = '#090c15';
+                            targetCtx.lineWidth = 0.1;
+                            targetCtx.strokeRect(px + 0.05, py + 0.05, 0.9, 0.9);
+
+                            targetCtx.strokeStyle = COLORS[value];
                             targetCtx.lineWidth = 0.06;
-                            targetCtx.strokeRect(x + offset.x + 0.03, y + offset.y + 0.03, 0.94, 0.94);
+                            targetCtx.strokeRect(px + 0.08, py + 0.08, 0.84, 0.84);
                             targetCtx.globalAlpha = prevAlpha;
                         }
                     }
@@ -686,12 +937,14 @@
         }
 
         function drawNext() {
-            nextCtx.fillStyle = '#141824'; nextCtx.fillRect(0, 0, 4, 10); ensureQueue(); 
+            nextCtx.fillStyle = '#141824'; 
+            nextCtx.fillRect(0, 0, 4, 10); 
+            ensureQueue();
             for (let i = 0; i < 3; i++) {
                 if (nextQueue[i]) {
                     const id = nextQueue[i].id;
                     const baseOffset = PIECE_OFFSETS[id];
-                    const offset = { x: baseOffset.x, y: baseOffset.y + i * 3.2 }; 
+                    const offset = { x: baseOffset.x, y: baseOffset.y + i * 3.2 };
                     drawMatrix(PIECES[id], offset, nextCtx);
                 }
             }
@@ -699,34 +952,46 @@
 
         function draw() {
             updateDangerState();
-            ctx.fillStyle = '#141824'; ctx.fillRect(0, 0, 10, 20); drawGrid(ctx, 10, 20); drawMatrix(board, {x: 0, y: 0});
+            ctx.fillStyle = '#141824'; 
+            ctx.fillRect(0, 0, 10, 20); 
+            drawGrid(ctx, 10, 20); 
+            drawMatrix(board, {x: 0, y: 0});
             
             if (gameStarted && player.matrix) {
                 const ghost = { matrix: player.matrix, pos: { x: player.pos.x, y: player.pos.y } };
-                while (!collide(board, ghost)) ghost.pos.y++; ghost.pos.y--; 
-                ctx.globalAlpha = 0.35; drawMatrix(ghost.matrix, ghost.pos, ctx, true); ctx.globalAlpha = 1.0;
-                if (isTouchingGround && Math.floor(Date.now() / 100) % 2 === 0) ctx.globalAlpha = 0.8;
-                drawMatrix(player.matrix, player.pos); ctx.globalAlpha = 1.0;
+                while (!collide(board, ghost)) ghost.pos.y++; 
+                ghost.pos.y--; 
+                drawMatrix(ghost.matrix, ghost.pos, ctx, true);
+
+                if (isTouchingGround && Math.floor(Date.now() / 100) % 2 === 0) {
+                    ctx.globalAlpha = 0.8;
+                }
+                drawMatrix(player.matrix, player.pos); 
+                ctx.globalAlpha = 1.0;
             }
-            holdCtx.fillStyle = '#141824'; holdCtx.fillRect(0, 0, 4, 4);
-            
+
+            holdCtx.fillStyle = '#141824'; 
+            holdCtx.fillRect(0, 0, 4, 4);
             if (heldId !== 0) {
                 drawMatrix(PIECES[heldId], PIECE_OFFSETS[heldId], holdCtx);
             }
             drawNext();
         }
 
+        // ==========================================
+        // 메인 게임 루프 (60FPS)
+        // ==========================================
         function update(time = performance.now()) {
             if (!gameStarted) return;
-            const deltaTime = Math.min(time - lastTime, 100); // 프레임 드랍 시 과도한 시간 누적 방지
+            const deltaTime = Math.min(time - lastTime, 100);
             lastTime = time;
 
-            // 좌우 이동 처리: 마지막으로 누른 방향(lastHorizontalDir)만 우선 처리하여 충돌 및 쏠림 방지
+            // 좌우 이동 처리 (마지막 입력 우선)
             if (lastHorizontalDir === 'left' && keys.left) {
                 keyTimers.left += deltaTime;
                 while (keyTimers.left > DAS) {
                     if (!playerMove(-1)) {
-                        keyTimers.left = DAS; // 벽에 닿아도 DAS 충전 상태 유지
+                        keyTimers.left = DAS;
                         break;
                     }
                     keyTimers.left -= ARR;
@@ -742,6 +1007,7 @@
                 }
             }
 
+            // 소프트 드롭 처리
             if (keys.down) {
                 keyTimers.down += deltaTime;
                 const softDropInterval = ARR * 1.5;
@@ -756,6 +1022,7 @@
                 keyTimers.down = 0;
             }
 
+            // 시간 경과 및 높이에 따른 중력(낙하 속도) 계산
             let elapsedMinutes = (time - gameStartTime) / 60000;
             let timeMultiplier = Math.max(0.3, 1 - (elapsedMinutes * 0.1));
 
@@ -766,22 +1033,40 @@
             currentDropInterval = Math.max(50, currentDropInterval); 
 
             player.pos.y++;
-            if (collide(board, player)) { player.pos.y--; isTouchingGround = true; } 
-            else { player.pos.y--; isTouchingGround = false; dropCounter += deltaTime; if (dropCounter > currentDropInterval) { playerDrop(); } }
+            if (collide(board, player)) { 
+                player.pos.y--; 
+                isTouchingGround = true; 
+            } else { 
+                player.pos.y--; 
+                isTouchingGround = false; 
+                dropCounter += deltaTime; 
+                if (dropCounter > currentDropInterval) { 
+                    playerDrop(); 
+                } 
+            }
 
-            if (isTouchingGround) { lockTimer += deltaTime; if (lockTimer >= lockDelay) lockPiece(); }
+            if (isTouchingGround) { 
+                lockTimer += deltaTime; 
+                if (lockTimer >= lockDelay) lockPiece(); 
+            }
 
-            draw(); requestAnimationFrame(update);
+            draw(); 
+            requestAnimationFrame(update);
         }
 
-        // 키보드 누름 이벤트
+        // ==========================================
+        // 키보드 및 창 포커스 이벤트 리스너
+        // ==========================================
         document.addEventListener('keydown', event => {
             if (!gameStarted) return;
             
-            const preventKeys = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'Tab'];
+            const preventKeys = [
+                'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
+                'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 
+                'AltLeft', 'AltRight', 'Tab'
+            ];
             if (preventKeys.includes(event.code)) event.preventDefault();
 
-            // Alt 키 등으로 브라우저 메뉴 포커스가 뺏길 위험이 있을 때 입력 초기화
             if (event.code.startsWith('Alt')) {
                 resetInputState();
                 return;
@@ -821,7 +1106,6 @@
             else if ((code === 'KeyQ' || code === 'Tab') && !event.repeat) requestChangeTarget();
         });
 
-        // 키보드 뗌 이벤트 (게임 종료 상태여도 무조건 키 해제를 인식하도록 수정)
         document.addEventListener('keyup', event => {
             const code = event.code;
             if (code === 'ArrowLeft') {
@@ -848,12 +1132,10 @@
             }
         });
 
-        // 브라우저 창 밖을 클릭하거나 탭을 전환할 때 키 고착 방지
         window.addEventListener('blur', resetInputState);
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) resetInputState();
         });
-
     </script>
 </body>
 </html>
