@@ -22,6 +22,7 @@ let players = {};          // 접속 중인 모든 플레이어 정보 저장
 let hostId = null;         // 현재 방장(호스트)의 소켓 ID
 let gameState = 'WAITING'; // 게임 상태: 'WAITING'(대기실) 또는 'PLAYING'(게임 중)
 let isSoloMode = false;    // 1인 혼자 연습/테스트 모드 여부
+let eliminatedOrder = [];  // 라운드 중 탈락한 순서 기록 (먼저 탈락한 순)
 
 // 빈 10x20 테트리스 보드 생성 헬퍼 함수
 function createEmptyBoard() {
@@ -77,6 +78,51 @@ function reassignTargetsForDeadPlayer(deadId) {
 }
 
 /**
+ * 탈락하거나 퇴장한 플레이어의 순위 기록
+ */
+function recordElimination(playerId, fallbackPlayer = null) {
+    const p = players[playerId] || fallbackPlayer;
+    if (!p || !p.inMatch) return;
+    if (eliminatedOrder.some(item => item.id === playerId)) return;
+
+    eliminatedOrder.push({
+        id: playerId,
+        nickname: p.nickname,
+        koCount: p.koCount || 0
+    });
+}
+
+/**
+ * 최종 순위표 생성 (1~3등 시상대용 상위 3명 추출)
+ */
+function buildFinalRankings(winnerId = null) {
+    const ordered = [];
+
+    if (winnerId && players[winnerId]) {
+        ordered.push({
+            id: winnerId,
+            nickname: players[winnerId].nickname,
+            koCount: players[winnerId].koCount || 0
+        });
+    }
+
+    // 가장 늦게 탈락한 사람부터 상위 순위로 배치
+    const reversedEliminated = [...eliminatedOrder].reverse();
+    for (const item of reversedEliminated) {
+        if (item.id !== winnerId) {
+            ordered.push(item);
+        }
+    }
+
+    return ordered.slice(0, 3).map((item, index) => ({
+        rank: index + 1,
+        id: item.id,
+        nickname: item.nickname,
+        koCount: item.koCount
+    }));
+}
+
+/**
  * 최후의 1인 우승자가 결정되었는지 확인하고 게임 종료 처리
  */
 function checkWinCondition() {
@@ -91,7 +137,13 @@ function checkWinCondition() {
             isSoloMode = false;
             const soloPlayer = Object.values(players)[0];
             const name = soloPlayer ? soloPlayer.nickname : '플레이어';
-            io.emit('game_ended', `${name} (연습 종료)`);
+            const rankings = buildFinalRankings(null);
+            for (const id of Object.keys(players)) players[id].inMatch = false;
+
+            io.emit('game_ended', {
+                winnerNickname: `${name} (연습 종료)`,
+                rankings
+            });
         }
         return;
     }
@@ -100,14 +152,22 @@ function checkWinCondition() {
     if (aliveIds.length <= 1) {
         gameState = 'WAITING';
         let winnerNickname = '무승부';
+        let winnerId = null;
 
         if (aliveIds.length === 1) {
-            const winner = players[aliveIds[0]];
+            winnerId = aliveIds[0];
+            const winner = players[winnerId];
             winnerNickname = winner.nickname;
             winner.isAlive = false;
         }
 
-        io.emit('game_ended', winnerNickname);
+        const rankings = buildFinalRankings(winnerId);
+        for (const id of Object.keys(players)) players[id].inMatch = false;
+
+        io.emit('game_ended', {
+            winnerNickname,
+            rankings
+        });
     }
 }
 
@@ -131,6 +191,7 @@ io.on('connection', (socket) => {
             nickname: cleanNickname,
             board: createEmptyBoard(),
             isAlive: false,
+            inMatch: false,
             koCount: 0,
             targetId: null,
             lastAttackerId: null,
@@ -156,10 +217,12 @@ io.on('connection', (socket) => {
 
         gameState = 'PLAYING';
         isSoloMode = (playerIds.length === 1); // 혼자 시작하면 연습 모드로 동작
+        eliminatedOrder = [];
 
         // 모든 플레이어 상태 초기화
         for (const id of playerIds) {
             players[id].isAlive = true;
+            players[id].inMatch = true;
             players[id].koCount = 0;
             players[id].board = createEmptyBoard();
             players[id].targetId = null;
@@ -237,6 +300,9 @@ io.on('connection', (socket) => {
             io.to(killer.id).emit('ko_earned', killer.koCount);
         }
 
+        // 탈락 순위 기록
+        recordElimination(socket.id);
+
         // 나를 타겟으로 삼고 있던 다른 생존자들의 타겟 재지정
         reassignTargetsForDeadPlayer(socket.id);
 
@@ -249,6 +315,9 @@ io.on('connection', (socket) => {
         const leavingPlayer = players[socket.id];
         if (leavingPlayer) {
             console.log(`[퇴장] ${leavingPlayer.nickname} (${socket.id})`);
+            if (gameState === 'PLAYING' && leavingPlayer.isAlive && leavingPlayer.inMatch) {
+                recordElimination(socket.id, leavingPlayer);
+            }
             delete players[socket.id];
         }
 

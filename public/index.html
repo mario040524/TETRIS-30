@@ -65,6 +65,14 @@
         }
         .show-text { opacity: 1 !important; transform: translate(-50%, -60%) !important; }
 
+        #practiceBanner {
+            position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+            background: rgba(39, 174, 96, 0.9); color: #fff; font-size: 12px; font-weight: bold;
+            padding: 5px 12px; border-radius: 20px; border: 1px solid #2ecc71;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); z-index: 6; pointer-events: none;
+            white-space: nowrap;
+        }
+
         .overlay {
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             background: rgba(0, 0, 0, 0.85); display: flex; flex-direction: column;
@@ -83,6 +91,101 @@
         .overlay button:hover { background-color: #2980b9; transform: scale(1.05); }
         .overlay button.start-btn { background-color: #e74c3c; border-color: #c0392b; }
         .overlay button.start-btn:hover { background-color: #c0392b; }
+
+        /* 최종 순위 및 시상대(Podium) 스타일 */
+        #resultScreen {
+            border-radius: 12px;
+            background: rgba(13, 18, 30, 0.96);
+            border: 3px solid #f1c40f;
+            box-shadow: 0 0 35px rgba(0, 0, 0, 0.9);
+            padding: 20px;
+            box-sizing: border-box;
+            z-index: 20;
+        }
+        #resultScreen h2 {
+            margin: 0 0 6px 0;
+            font-size: 28px;
+        }
+        .result-subtitle {
+            font-size: 15px;
+            color: #ecf0f1;
+            margin: 0 0 14px 0;
+        }
+        .podium-container {
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            gap: 14px;
+            width: 100%;
+            margin-bottom: 14px;
+            padding-top: 8px;
+        }
+        .podium-slot {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 135px;
+        }
+        .podium-medal {
+            font-size: 24px;
+            line-height: 1;
+            margin-bottom: 4px;
+        }
+        .podium-name {
+            font-size: 14px;
+            font-weight: 800;
+            color: #fff;
+            max-width: 130px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-bottom: 2px;
+        }
+        .podium-name.is-me {
+            color: #2ecc71;
+            text-shadow: 0 0 8px rgba(46, 204, 113, 0.7);
+        }
+        .podium-ko {
+            font-size: 11px;
+            color: #f1c40f;
+            font-weight: bold;
+            margin-bottom: 6px;
+        }
+        .podium-stand {
+            width: 100%;
+            border-radius: 8px 8px 0 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-weight: 900;
+            color: #fff;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+        }
+        .podium-stand.rank-1 {
+            height: 130px;
+            background: linear-gradient(180deg, #f1c40f 0%, #b7950b 100%);
+            border: 2px solid #ffeaa7;
+            font-size: 32px;
+        }
+        .podium-stand.rank-2 {
+            height: 95px;
+            background: linear-gradient(180deg, #bdc3c7 0%, #7f8c8d 100%);
+            border: 2px solid #ecf0f1;
+            font-size: 26px;
+        }
+        .podium-stand.rank-3 {
+            height: 70px;
+            background: linear-gradient(180deg, #e67e22 0%, #935116 100%);
+            border: 2px solid #f5cba7;
+            font-size: 22px;
+        }
+        .result-return-text {
+            margin: 16px 0 0 0;
+            font-size: 13px;
+            color: #bdc3c7;
+        }
 
         #targetDisplay {
             margin-top: 20px; font-size: 14px; font-weight: bold; color: #ff7675;
@@ -131,6 +234,7 @@
                 <div class="garbage-meter-container"><div id="garbageMeter"></div></div>
                 <div style="position: relative;">
                     <canvas id="gameBoard" width="300" height="600"></canvas>
+                    <div id="practiceBanner" style="display:none;">연습 모드 (다음 라운드 대기 중)</div>
                     <div id="actionText"></div>
                     
                     <div id="nicknameScreen" class="overlay">
@@ -144,16 +248,13 @@
                         <p id="lobbyStatusText">호스트가 게임을 시작할 때까지 대기 중...</p>
                         <p id="playerCountText" style="color:#3498db; font-weight:bold;">접속 인원: 1명</p>
                         <button id="hostStartBtn" class="start-btn" style="display:none;">게임 시작하기</button>
+                        <button id="lobbyPracticeBtn" style="display:none; margin-top: 12px; font-size: 16px; padding: 10px 24px; background-color: #27ae60; border-color: #1e8449;">대기 중 연습하기</button>
                     </div>
 
                     <div id="deadScreen" class="overlay" style="display:none;">
                         <h2 style="color:#e74c3c;">K.O. 탈락!</h2>
-                        <p>다른 플레이어들의 전투를 관전하세요.<br>게임이 끝나면 대기실로 돌아갑니다.</p>
-                    </div>
-
-                    <div id="resultScreen" class="overlay" style="display:none;">
-                        <h2 id="winnerText" style="color:#f1c40f;">게임 종료</h2>
-                        <p>잠시 후 대기실로 돌아갑니다...</p>
+                        <p>잠시 후 개인 연습 모드로 전환됩니다.<br>다음 게임이 시작되면 자동 복귀합니다.</p>
+                        <button id="startPracticeBtn" style="font-size: 18px; padding: 10px 25px; background-color: #27ae60; border-color: #1e8449;">바로 연습 시작</button>
                     </div>
                 </div>
             </div>
@@ -163,6 +264,15 @@
                 <canvas id="nextBoard" width="120" height="300"></canvas>
                 <div id="targetDisplay">TARGET<br>-- 대기 중 --</div>
                 <button id="changeTargetBtn" disabled>타겟 변경 [Q]</button>
+            </div>
+
+            <!-- 시상대 및 전체 순위 오버레이 -->
+            <!-- 시상대 (1, 2, 3등) 오버레이 -->
+            <div id="resultScreen" class="overlay" style="display:none;">
+                <h2 id="winnerText">🏆 TOP 3 시상대 🏆</h2>
+                <p id="resultSubtitle" class="result-subtitle"></p>
+                <div id="podiumContainer" class="podium-container"></div>
+                <p id="resultReturnText" class="result-return-text">8초 후 대기실로 돌아갑니다...</p>
             </div>
         </div>
 
@@ -182,10 +292,13 @@
         let b2bActive = false;
         let isHost = false; 
         let myNickname = "";
-        let gameStarted = false;
+        // 게임 상태: 'NONE'(대기/결과), 'MATCH'(실전 대전), 'PRACTICE'(개인 연습)
+        let gameMode = 'NONE';
         let dropCounter = 0;
         let lastTime = 0;
         let gameStartTime = 0;
+        let rafId = null;
+        let practiceTransitionTimeout = null;
 
         // 동일 시드 동기화를 위한 난수 제어 변수
         let rngSeed = 1;
@@ -207,6 +320,82 @@
         const JOIN_BTN = document.getElementById('joinBtn');
         const NICKNAME_INPUT = document.getElementById('nicknameInput');
         const HOST_START_BTN = document.getElementById('hostStartBtn');
+        const LOBBY_PRACTICE_BTN = document.getElementById('lobbyPracticeBtn');
+        const START_PRACTICE_BTN = document.getElementById('startPracticeBtn');
+        const PRACTICE_BANNER = document.getElementById('practiceBanner');
+        const PODIUM_CONTAINER = document.getElementById('podiumContainer');
+        const RESULT_SUBTITLE = document.getElementById('resultSubtitle');
+        const RESULT_RETURN_TEXT = document.getElementById('resultReturnText');
+        let resultCountdownTimer = null;
+
+        // ==========================================
+        // 게임 루프 및 개인 연습 모드 전환 제어
+        // ==========================================
+        function startGameLoop() {
+            if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            gameStartTime = performance.now();
+            lastTime = performance.now();
+            rafId = requestAnimationFrame(update);
+        }
+
+        function stopGameLoop() {
+            if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+        }
+
+        function startPracticeMode() {
+            if (practiceTransitionTimeout) {
+                clearTimeout(practiceTransitionTimeout);
+                practiceTransitionTimeout = null;
+            }
+
+            LOBBY_SCREEN.style.display = 'none';
+            DEAD_SCREEN.style.display = 'none';
+            RESULT_SCREEN.style.display = 'none';
+            PRACTICE_BANNER.style.display = 'block';
+
+            resetInputState();
+            resetTargetButton(false);
+
+            board.forEach(row => row.fill(0));
+            player.score = 0;
+            player.lines = 0;
+            player.level = 0;
+            currentCombo = 0;
+            b2bActive = false;
+            pendingGarbage = 0;
+
+            updateGarbageMeter();
+            TARGET_DISPLAY.innerHTML = `MODE<br><span style="color:#2ecc71;">개인 연습 중</span>`;
+
+            rngSeed = Math.floor(Math.random() * 1000000) + 1;
+            bag = [];
+            nextQueue = [];
+            canHold = true;
+            heldId = 0;
+            ensureQueue();
+
+            gameMode = 'PRACTICE';
+            resetPlayer();
+            updateScore();
+            draw();
+            startGameLoop();
+        }
+
+        LOBBY_PRACTICE_BTN.addEventListener('click', () => {
+            startPracticeMode();
+            LOBBY_PRACTICE_BTN.blur();
+        });
+
+        START_PRACTICE_BTN.addEventListener('click', () => {
+            startPracticeMode();
+            START_PRACTICE_BTN.blur();
+        });
 
         // ==========================================
         // 타겟 변경 버튼 및 3초 쿨타임 제어
@@ -225,7 +414,7 @@
         }
 
         function requestChangeTarget() {
-            if (!gameStarted || isTargetOnCooldown) return;
+            if (gameMode !== 'MATCH' || isTargetOnCooldown) return;
 
             socket.emit('change_target');
             isTargetOnCooldown = true;
@@ -237,7 +426,7 @@
             targetCooldownTimer = setInterval(() => {
                 remaining -= 0.1;
                 if (remaining <= 0) {
-                    resetTargetButton(gameStarted);
+                    resetTargetButton(gameMode === 'MATCH');
                 } else {
                     CHANGE_TARGET_BTN.innerText = `쿨타임 (${remaining.toFixed(1)}s)`;
                 }
@@ -305,7 +494,8 @@
             isHost = data.isHost;
             if (isHost) HOST_START_BTN.style.display = 'inline-block';
             if (data.gameState === 'PLAYING') {
-                document.getElementById('lobbyStatusText').innerText = "현재 게임이 진행 중입니다.\n라운드가 끝날 때까지 대기실에서 대기해주세요.";
+                document.getElementById('lobbyStatusText').innerText = "현재 게임이 진행 중입니다.\n라운드가 끝날 때까지 연습 게임을 즐기세요!";
+                LOBBY_PRACTICE_BTN.style.display = 'inline-block';
             }
         });
 
@@ -319,9 +509,16 @@
         });
 
         socket.on('game_started', (seed) => {
+            if (practiceTransitionTimeout) {
+                clearTimeout(practiceTransitionTimeout);
+                practiceTransitionTimeout = null;
+            }
+
             LOBBY_SCREEN.style.display = 'none';
             DEAD_SCREEN.style.display = 'none';
             RESULT_SCREEN.style.display = 'none';
+            PRACTICE_BANNER.style.display = 'none';
+            LOBBY_PRACTICE_BTN.style.display = 'none';
             
             resetInputState();
             
@@ -344,40 +541,117 @@
             canHold = true; 
             heldId = 0;
             ensureQueue(); 
+            
+            gameMode = 'MATCH'; 
             resetPlayer(); 
             updateScore(); 
-            
-            gameStarted = true; 
             resetTargetButton(true);
             draw();
-            gameStartTime = performance.now();
-            lastTime = performance.now(); 
             sendBoardUpdate(); 
-            update(); 
+            startGameLoop(); 
         });
 
-        socket.on('game_ended', (winnerNickname) => {
-            gameStarted = false; 
+        function renderResultRankings(rankings) {
+            PODIUM_CONTAINER.innerHTML = '';
+
+            const rank1 = rankings.find(r => r.rank === 1) || null;
+            const rank2 = rankings.find(r => r.rank === 2) || null;
+            const rank3 = rankings.find(r => r.rank === 3) || null;
+
+            // 시상대 배치 순서: 왼쪽 2등, 가운데 1등, 오른쪽 3등
+            const podiumSlots = [
+                { rank: 2, medal: '🥈', data: rank2 },
+                { rank: 1, medal: '👑', data: rank1 },
+                { rank: 3, medal: '🥉', data: rank3 }
+            ];
+
+            for (const slot of podiumSlots) {
+                const slotEl = document.createElement('div');
+                slotEl.className = 'podium-slot';
+
+                const medalEl = document.createElement('div');
+                medalEl.className = 'podium-medal';
+                medalEl.textContent = slot.medal;
+
+                const nameEl = document.createElement('div');
+                nameEl.className = 'podium-name';
+                const koEl = document.createElement('div');
+                koEl.className = 'podium-ko';
+
+                if (slot.data) {
+                    const isMe = slot.data.id === socket.id;
+                    if (isMe) nameEl.classList.add('is-me');
+                    nameEl.textContent = isMe ? `${slot.data.nickname} (나)` : slot.data.nickname;
+                    koEl.textContent = `★ ${slot.data.koCount} K.O.`;
+                } else {
+                    nameEl.style.color = '#636e72';
+                    nameEl.textContent = '-';
+                    koEl.textContent = '\u00A0';
+                }
+
+                const standEl = document.createElement('div');
+                standEl.className = `podium-stand rank-${slot.rank}`;
+                standEl.textContent = `${slot.rank}등`;
+
+                slotEl.appendChild(medalEl);
+                slotEl.appendChild(nameEl);
+                slotEl.appendChild(koEl);
+                slotEl.appendChild(standEl);
+                PODIUM_CONTAINER.appendChild(slotEl);
+            }
+        }
+
+        socket.on('game_ended', (payload) => {
+            if (practiceTransitionTimeout) {
+                clearTimeout(practiceTransitionTimeout);
+                practiceTransitionTimeout = null;
+            }
+            if (resultCountdownTimer) {
+                clearInterval(resultCountdownTimer);
+                resultCountdownTimer = null;
+            }
+
+            const winnerNickname = typeof payload === 'string' ? payload : (payload?.winnerNickname || '무승부');
+            const rankings = Array.isArray(payload?.rankings) ? payload.rankings : [];
+
+            gameMode = 'NONE'; 
+            stopGameLoop();
             resetInputState();
             resetTargetButton(false);
             updateDangerState();
+            PRACTICE_BANNER.style.display = 'none';
+            LOBBY_PRACTICE_BTN.style.display = 'none';
             RESULT_SCREEN.style.display = 'flex'; 
             DEAD_SCREEN.style.display = 'none';
             
             if (winnerNickname === myNickname) {
-                document.getElementById('winnerText').innerHTML = "🎉 최후의 1인 우승! 🎉";
+                document.getElementById('winnerText').textContent = "🎉 최후의 1인 우승! 🎉";
             } else {
-                document.getElementById('winnerText').innerHTML = `우승자: ${winnerNickname}`;
+                document.getElementById('winnerText').textContent = "🏆 TOP 3 시상대 🏆";
             }
-            
-            setTimeout(() => { 
-                RESULT_SCREEN.style.display = 'none'; 
-                LOBBY_SCREEN.style.display = 'flex'; 
-                document.getElementById('lobbyStatusText').innerText = "호스트가 게임을 시작할 때까지 대기 중..."; 
-            }, 5000);
+
+            RESULT_SUBTITLE.textContent = `우승자: ${winnerNickname}`;
+
+            renderResultRankings(rankings);
+
+            let secondsLeft = 8;
+            RESULT_RETURN_TEXT.textContent = `${secondsLeft}초 후 대기실로 돌아갑니다...`;
+            resultCountdownTimer = setInterval(() => {
+                secondsLeft -= 1;
+                if (secondsLeft <= 0) {
+                    clearInterval(resultCountdownTimer);
+                    resultCountdownTimer = null;
+                    RESULT_SCREEN.style.display = 'none';
+                    LOBBY_SCREEN.style.display = 'flex';
+                    document.getElementById('lobbyStatusText').textContent = "호스트가 게임을 시작할 때까지 대기 중...";
+                } else {
+                    RESULT_RETURN_TEXT.textContent = `${secondsLeft}초 후 대기실로 돌아갑니다...`;
+                }
+            }, 1000);
         });
 
         socket.on('target_updated', (targetData) => {
+            if (gameMode === 'PRACTICE') return;
             myTargetId = targetData.id;
             if (targetData.id) {
                 TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#2ecc71;">${targetData.nickname}</span>`;
@@ -387,7 +661,7 @@
         });
 
         socket.on('receive_garbage', (lines) => { 
-            if (gameStarted) { 
+            if (gameMode === 'MATCH') { 
                 pendingGarbage += lines; 
                 updateGarbageMeter(); 
             } 
@@ -464,7 +738,7 @@
         });
 
         function sendBoardUpdate() {
-            if (!gameStarted) return;
+            if (gameMode !== 'MATCH') return;
             const compressed = board.map(row => row.map(cell => cell !== 0 ? 1 : 0));
             socket.emit('board_update', compressed);
         }
@@ -578,14 +852,39 @@
         }
 
         function triggerGameOver() {
-            if (!gameStarted) return;
+            if (gameMode === 'NONE') return;
+
+            // 연습 모드 중 천장에 닿으면 탈락 처리 없이 보드만 깔끔하게 리셋하여 계속 연습 가능
+            if (gameMode === 'PRACTICE') {
+                board.forEach(row => row.fill(0));
+                heldId = 0;
+                canHold = true;
+                currentCombo = 0;
+                b2bActive = false;
+                pendingGarbage = 0;
+                updateGarbageMeter();
+                showActionText("<span style='color:#2ecc71;'>PRACTICE RESET</span>");
+                resetPlayer();
+                dropCounter = 0;
+                draw();
+                return;
+            }
+
+            // 실전 대전 중 탈락 시 서버에 알리고 2초 뒤 개인 연습 모드로 자동 전환
             socket.emit('game_over');
-            gameStarted = false;
+            gameMode = 'NONE';
+            stopGameLoop();
             resetInputState();
             resetTargetButton(false);
             updateDangerState();
             DEAD_SCREEN.style.display = 'flex';
             draw();
+
+            practiceTransitionTimeout = setTimeout(() => {
+                if (gameMode === 'NONE' && DEAD_SCREEN.style.display === 'flex') {
+                    startPracticeMode();
+                }
+            }, 2000);
         }
 
         function resetPlayer() {
@@ -626,7 +925,7 @@
         }
 
         function updateDangerState() {
-            if (gameStarted && getBoardHeight() >= 14) {
+            if (gameMode !== 'NONE' && getBoardHeight() >= 14) {
                 canvas.classList.add('danger-mode');
             } else {
                 canvas.classList.remove('danger-mode');
@@ -767,7 +1066,7 @@
                         } 
                         updateGarbageMeter();
                     }
-                    if (finalAttack > 0) socket.emit('send_attack', finalAttack);
+                    if (finalAttack > 0 && gameMode === 'MATCH') socket.emit('send_attack', finalAttack);
                 }
                 sendBoardUpdate();
             } else {
@@ -781,7 +1080,7 @@
                 }
             }
 
-            if (!gameStarted) return;
+            if (gameMode === 'NONE') return;
             updateScore(); 
             resetPlayer(); 
             dropCounter = 0;
@@ -968,7 +1267,7 @@
             drawGrid(ctx, 10, 20); 
             drawMatrix(board, {x: 0, y: 0});
             
-            if (gameStarted && player.matrix) {
+            if (gameMode !== 'NONE' && player.matrix) {
                 const ghost = { matrix: player.matrix, pos: { x: player.pos.x, y: player.pos.y } };
                 while (!collide(board, ghost)) ghost.pos.y++; 
                 ghost.pos.y--; 
@@ -993,7 +1292,7 @@
         // 메인 게임 루프 (60FPS)
         // ==========================================
         function update(time = performance.now()) {
-            if (!gameStarted) return;
+            if (gameMode === 'NONE') return;
             const deltaTime = Math.min(time - lastTime, 100);
             lastTime = time;
 
@@ -1061,15 +1360,17 @@
                 if (lockTimer >= lockDelay) lockPiece(); 
             }
 
-            draw(); 
-            requestAnimationFrame(update);
+            if (gameMode !== 'NONE') {
+                draw(); 
+                rafId = requestAnimationFrame(update);
+            }
         }
 
         // ==========================================
         // 키보드 및 창 포커스 이벤트 리스너
         // ==========================================
         document.addEventListener('keydown', event => {
-            if (!gameStarted) return;
+            if (gameMode === 'NONE') return;
             
             const preventKeys = [
                 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
