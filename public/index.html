@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>모던 테트리스 99 배틀로얄</title>
+    <title>6학년 1반 TETRIS</title>
     <style>
         body { 
             background-color: #2c3e50; color: white; display: flex; 
@@ -698,21 +698,24 @@
                     playTone(780, 620, 0.018, 'sine', 0.065);
                 },
                 softDrop: () => {
-                    playTone(190, 150, 0.025, 'sine', 0.04);
+                    // 이동음(780Hz)보다 살짝 낮은 맑은 톤의 가벼운 '톡' 소리
+                    playTone(540, 450, 0.015, 'sine', 0.045);
                 },
                 rotate: () => {
                     playTone(360, 560, 0.06, 'sine', 0.09);
                 },
                 hardDrop: () => {
-                    playTone(170, 42, 0.12, 'sine', 0.22);
-                    playTone(420, 110, 0.05, 'triangle', 0.09);
+                    // 둔탁한 웅웅거림 대신 경쾌한 '착!' 타격감과 단단한 펀치감 조합
+                    playTone(880, 220, 0.04, 'triangle', 0.11);
+                    playTone(220, 62, 0.095, 'sine', 0.18);
                 },
                 hold: () => {
                     playTone(440, 440, 0.045, 'sine', 0.08, 0);
                     playTone(587.33, 587.33, 0.06, 'sine', 0.08, 0.045);
                 },
                 lock: () => {
-                    playTone(135, 85, 0.05, 'triangle', 0.08);
+                    // 자연 착지 시 깔끔하고 단단한 '딱' 소리
+                    playTone(420, 260, 0.035, 'triangle', 0.075);
                 },
                 lineClear: (lines, isTSpin, combo) => {
                     const pitchBoost = Math.pow(1.045, Math.min(combo, 10));
@@ -985,7 +988,7 @@
             sendBoardUpdate(); 
             startGameLoop();
             SoundFX.gameStart();
-            addBattleLog('🚀 새로운 배틀로얄 라운드가 시작되었습니다!', 'log-system', true);
+            addBattleLog('🚀 새로운 게임이 시작되었습니다!', 'log-system', true);
         });
 
         function renderPodium(rankings) {
