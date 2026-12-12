@@ -503,6 +503,9 @@
             }
         });
 
+        // ==========================================
+        // 좌우 대칭 미니맵 렌더링 및 동적 크기 계산
+        // ==========================================
         let lastServerPlayers = {};
 
         function calculateDynamicBlockSize(panelEl, count) {
@@ -527,6 +530,63 @@
                 }
             }
             return 3;
+        }
+
+        function renderOpponentPanel(panelEl, ids, serverPlayers, blockSize, canvWidth, canvHeight) {
+            panelEl.innerHTML = '';
+            if (ids.length === 0) {
+                panelEl.innerHTML = '<div class="enemies-empty-msg">상대 플레이어<br>대기 중</div>';
+                return;
+            }
+
+            for (const id of ids) {
+                const p = serverPlayers[id];
+                if (!p) continue;
+
+                const wrapper = document.createElement('div');
+                wrapper.className = 'enemy-wrapper';
+
+                const box = document.createElement('div');
+                box.className = 'enemy-box' + (myTargetId === id ? ' is-target' : '');
+                box.style.width = canvWidth + 'px';
+                box.style.height = canvHeight + 'px';
+
+                const canv = document.createElement('canvas');
+                canv.width = canvWidth;
+                canv.height = canvHeight;
+                const cCtx = canv.getContext('2d');
+                cCtx.fillStyle = '#141824';
+                cCtx.fillRect(0, 0, canvWidth, canvHeight);
+
+                if (!p.isAlive) {
+                    cCtx.fillStyle = 'rgba(231, 76, 60, 0.28)';
+                    cCtx.fillRect(0, 0, canvWidth, canvHeight);
+                } else {
+                    cCtx.fillStyle = (myTargetId === id) ? '#ff6b6b' : '#bdc3c7';
+                    if (p.board) {
+                        for (let y = 0; y < 20; y++) {
+                            for (let x = 0; x < 10; x++) {
+                                if (p.board[y][x] === 1) {
+                                    cCtx.fillRect(x * blockSize, y * blockSize, blockSize, blockSize);
+                                    cCtx.strokeStyle = '#090c15';
+                                    cCtx.lineWidth = 0.5;
+                                    cCtx.strokeRect(x * blockSize, y * blockSize, blockSize, blockSize);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                const name = document.createElement('div');
+                name.className = 'enemy-id';
+                name.style.maxWidth = Math.max(canvWidth, 54) + 'px';
+                name.innerHTML = `${escapeHtml(p.nickname)}<br><span style="color:#f1c40f">★${p.koCount || 0}</span>`;
+
+                box.appendChild(canv);
+                wrapper.appendChild(box);
+                wrapper.appendChild(name);
+                panelEl.appendChild(wrapper);
+            }
         }
 
         function updateAllMinimaps(serverPlayers) {
@@ -635,7 +695,7 @@
                     }
                 },
                 move: () => {
-                    playTone(260, 210, 0.032, 'triangle', 0.055);
+                    playTone(780, 620, 0.018, 'sine', 0.065);
                 },
                 softDrop: () => {
                     playTone(190, 150, 0.025, 'sine', 0.04);
@@ -756,27 +816,17 @@
             nextQueue = [];
             canHold = true;
             heldId = 0;
-            ensureQueue();
 
             gameMode = 'PRACTICE';
+            ensureQueue();
             resetPlayer();
             updateScore();
             draw();
             startGameLoop();
         }
 
-        LOBBY_PRACTICE_BTN.addEventListener('click', () => {
-            startPracticeMode();
-            LOBBY_PRACTICE_BTN.blur();
-        });
-
-        START_PRACTICE_BTN.addEventListener('click', () => {
-            startPracticeMode();
-            START_PRACTICE_BTN.blur();
-        });
-
         // ==========================================
-        // 타겟 변경 버튼 및 3초 쿨타임 제어
+        // 타겟 변경 버튼 3초 쿨타임 관리
         // ==========================================
         let targetCooldownTimer = null;
         let isTargetOnCooldown = false;
@@ -794,6 +844,7 @@
         function requestChangeTarget() {
             if (gameMode !== 'MATCH' || isTargetOnCooldown) return;
 
+            SoundFX.targetChange();
             socket.emit('change_target');
             isTargetOnCooldown = true;
             CHANGE_TARGET_BTN.disabled = true;
@@ -813,7 +864,17 @@
 
         CHANGE_TARGET_BTN.addEventListener('click', () => {
             requestChangeTarget();
-            CHANGE_TARGET_BTN.blur(); // 클릭 후 Space 키 입력 시 버튼 재실행 방지
+            CHANGE_TARGET_BTN.blur();
+        });
+
+        START_PRACTICE_BTN.addEventListener('click', () => {
+            startPracticeMode();
+            START_PRACTICE_BTN.blur();
+        });
+
+        LOBBY_PRACTICE_BTN.addEventListener('click', () => {
+            startPracticeMode();
+            LOBBY_PRACTICE_BTN.blur();
         });
 
         // ==========================================
@@ -821,7 +882,7 @@
         // ==========================================
         const keys = { left: false, right: false, down: false };
         const keyTimers = { left: 0, right: 0, down: 0 };
-        let lastHorizontalDir = null; // 'left' 또는 'right'
+        let lastHorizontalDir = null;
         const DAS = 150, ARR = 30;
 
         function resetInputState() {
@@ -834,12 +895,7 @@
             lastHorizontalDir = null;
         }
 
-        // ==========================================
-        // UI 업데이트 및 소켓 이벤트 수신
-        // ==========================================
-        function updateScore() { 
-            document.getElementById('score').innerText = player.score; 
-        }
+        function updateScore() { document.getElementById('score').innerText = player.score; }
 
         function updateBadgeUI() {
             if (myKOs >= 10) myBadgeLevel = 4; 
@@ -857,35 +913,39 @@
             GARBAGE_METER.style.height = heightPct + '%';
         }
 
-        JOIN_BTN.addEventListener('click', () => {
+        // ==========================================
+        // 대기실 입장 및 소켓 이벤트 처리
+        // ==========================================
+        function joinGameLobby() {
             SoundFX.unlock();
-            SoundFX.targetChange();
             myNickname = NICKNAME_INPUT.value.trim() || `Player${Math.floor(Math.random()*1000)}`;
             socket.emit('join_lobby', myNickname);
             NICKNAME_SCREEN.style.display = 'none';
             LOBBY_SCREEN.style.display = 'flex';
-        });
+        }
 
+        JOIN_BTN.addEventListener('click', joinGameLobby);
         NICKNAME_INPUT.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') JOIN_BTN.click();
+            if (e.key === 'Enter') joinGameLobby();
         });
 
         socket.on('joined', (data) => {
             isHost = data.isHost;
             if (isHost) HOST_START_BTN.style.display = 'inline-block';
             if (data.gameState === 'PLAYING') {
-                document.getElementById('lobbyStatusText').innerText = "현재 게임이 진행 중입니다.\n라운드가 끝날 때까지 연습 게임을 즐기세요!";
+                document.getElementById('lobbyStatusText').innerText = "현재 게임이 진행 중입니다.\n라운드가 끝날 때까지 연습 모드로 대기할 수 있습니다.";
                 LOBBY_PRACTICE_BTN.style.display = 'inline-block';
             }
         });
 
-        socket.on('host_assigned', () => { 
-            isHost = true; 
-            HOST_START_BTN.style.display = 'inline-block'; 
+        socket.on('host_assigned', () => {
+            isHost = true;
+            HOST_START_BTN.style.display = 'inline-block';
         });
 
-        HOST_START_BTN.addEventListener('click', () => { 
-            socket.emit('start_game'); 
+        HOST_START_BTN.addEventListener('click', () => {
+            SoundFX.unlock();
+            socket.emit('start_game');
         });
 
         socket.on('game_started', (seed) => {
@@ -907,86 +967,64 @@
             resetInputState();
             
             board.forEach(row => row.fill(0));
-            player.score = 0; 
-            player.lines = 0; 
-            player.level = 0;
-            myKOs = 0; 
-            myTargetId = null;
-            currentCombo = 0; 
-            b2bActive = false; 
-            pendingGarbage = 0;
+            player.score = 0; player.lines = 0; player.level = 0;
+            myKOs = 0; currentCombo = 0; b2bActive = false; pendingGarbage = 0;
             
-            updateBadgeUI(); 
-            updateGarbageMeter();
+            updateBadgeUI(); updateGarbageMeter();
 
-            rngSeed = seed || Math.floor(Math.random() * 1000000);
+            rngSeed = seed || Math.floor(Math.random() * 1000000) + 1;
 
-            bag = []; 
-            nextQueue = []; 
-            canHold = true; 
-            heldId = 0;
-            ensureQueue(); 
-            
+            bag = []; nextQueue = []; canHold = true; heldId = 0;
             gameMode = 'MATCH'; 
+            ensureQueue(); 
             resetPlayer(); 
             updateScore(); 
+            
             resetTargetButton(true);
-            SoundFX.gameStart();
-            BATTLE_LOG_CONTAINER.innerHTML = '';
-            addBattleLog('⚔️ 배틀로얄 시작! 최후의 1인이 되세요!', 'log-system', false);
             draw();
             sendBoardUpdate(); 
-            startGameLoop(); 
+            startGameLoop();
+            SoundFX.gameStart();
+            addBattleLog('🚀 새로운 배틀로얄 라운드가 시작되었습니다!', 'log-system', true);
         });
 
-        function renderResultRankings(rankings) {
+        function renderPodium(rankings) {
             PODIUM_CONTAINER.innerHTML = '';
+            // 시상대 표준 배치: 2등(왼쪽) - 1등(가운데) - 3등(오른쪽)
+            const displayOrder = [2, 1, 3];
+            const medals = { 1: '👑', 2: '🥈', 3: '🥉' };
 
-            const rank1 = rankings.find(r => r.rank === 1) || null;
-            const rank2 = rankings.find(r => r.rank === 2) || null;
-            const rank3 = rankings.find(r => r.rank === 3) || null;
+            displayOrder.forEach((targetRank) => {
+                const item = (rankings || []).find(r => r.rank === targetRank);
+                if (!item) return;
 
-            // 시상대 배치 순서: 왼쪽 2등, 가운데 1등, 오른쪽 3등
-            const podiumSlots = [
-                { rank: 2, medal: '🥈', data: rank2 },
-                { rank: 1, medal: '👑', data: rank1 },
-                { rank: 3, medal: '🥉', data: rank3 }
-            ];
+                const isMe = item.id === socket.id || item.nickname === myNickname;
+                const slot = document.createElement('div');
+                slot.className = 'podium-slot';
 
-            for (const slot of podiumSlots) {
-                const slotEl = document.createElement('div');
-                slotEl.className = 'podium-slot';
-
-                const medalEl = document.createElement('div');
-                medalEl.className = 'podium-medal';
-                medalEl.textContent = slot.medal;
+                const medal = document.createElement('div');
+                medal.className = 'podium-medal';
+                medal.textContent = medals[targetRank] || '';
 
                 const nameEl = document.createElement('div');
-                nameEl.className = 'podium-name';
+                nameEl.className = 'podium-name' + (isMe ? ' is-me' : '');
+                nameEl.textContent = item.nickname + (isMe ? ' (나)' : '');
+                nameEl.title = item.nickname;
+
                 const koEl = document.createElement('div');
                 koEl.className = 'podium-ko';
+                koEl.textContent = `★ ${item.koCount || 0} K.O.`;
 
-                if (slot.data) {
-                    const isMe = slot.data.id === socket.id;
-                    if (isMe) nameEl.classList.add('is-me');
-                    nameEl.textContent = isMe ? `${slot.data.nickname} (나)` : slot.data.nickname;
-                    koEl.textContent = `★ ${slot.data.koCount} K.O.`;
-                } else {
-                    nameEl.style.color = '#636e72';
-                    nameEl.textContent = '-';
-                    koEl.textContent = '\u00A0';
-                }
+                const stand = document.createElement('div');
+                stand.className = `podium-stand rank-${targetRank}`;
+                stand.textContent = `${targetRank}위`;
 
-                const standEl = document.createElement('div');
-                standEl.className = `podium-stand rank-${slot.rank}`;
-                standEl.textContent = `${slot.rank}등`;
-
-                slotEl.appendChild(medalEl);
-                slotEl.appendChild(nameEl);
-                slotEl.appendChild(koEl);
-                slotEl.appendChild(standEl);
-                PODIUM_CONTAINER.appendChild(slotEl);
-            }
+                slot.appendChild(medal);
+                slot.appendChild(nameEl);
+                slot.appendChild(koEl);
+                slot.appendChild(stand);
+                PODIUM_CONTAINER.appendChild(slot);
+            });
         }
 
         socket.on('game_ended', (payload) => {
@@ -999,135 +1037,69 @@
                 resultCountdownTimer = null;
             }
 
-            const winnerNickname = typeof payload === 'string' ? payload : (payload?.winnerNickname || '무승부');
-            const rankings = Array.isArray(payload?.rankings) ? payload.rankings : [];
+            const winnerNickname = typeof payload === 'string' ? payload : (payload && payload.winnerNickname) || '무승부';
+            const rankings = (payload && Array.isArray(payload.rankings)) ? payload.rankings : [];
 
-            gameMode = 'NONE'; 
-            myTargetId = null;
-            TARGET_DISPLAY.innerHTML = 'TARGET<br>-- 대기 중 --';
+            gameMode = 'NONE';
             stopGameLoop();
             resetInputState();
             resetTargetButton(false);
-            updateDangerState();
+
             PRACTICE_BANNER.style.display = 'none';
-            LOBBY_PRACTICE_BTN.style.display = 'none';
-            RESULT_SCREEN.style.display = 'flex'; 
             DEAD_SCREEN.style.display = 'none';
-            
+            LOBBY_PRACTICE_BTN.style.display = 'none';
+            RESULT_SCREEN.style.display = 'flex';
+            TARGET_DISPLAY.innerHTML = `TARGET<br>-- 대기 중 --`;
+
             if (winnerNickname === myNickname) {
-                document.getElementById('winnerText').textContent = "🎉 최후의 1인 우승! 🎉";
                 SoundFX.win();
+                document.getElementById('winnerText').innerHTML = "🎉 최후의 1인 우승! 🎉";
+                RESULT_SUBTITLE.textContent = "축하합니다! 끝까지 살아남아 챔피언이 되었습니다!";
             } else {
-                document.getElementById('winnerText').textContent = "🏆 TOP 3 시상대 🏆";
+                document.getElementById('winnerText').innerHTML = "🏆 TOP 3 시상대 🏆";
+                RESULT_SUBTITLE.textContent = `우승자: ${winnerNickname}`;
             }
 
-            RESULT_SUBTITLE.textContent = `우승자: ${winnerNickname}`;
-
-            renderResultRankings(rankings);
+            renderPodium(rankings);
 
             let secondsLeft = 8;
             RESULT_RETURN_TEXT.textContent = `${secondsLeft}초 후 대기실로 돌아갑니다...`;
             resultCountdownTimer = setInterval(() => {
                 secondsLeft -= 1;
-                if (secondsLeft <= 0) {
+                if (secondsLeft > 0) {
+                    RESULT_RETURN_TEXT.textContent = `${secondsLeft}초 후 대기실로 돌아갑니다...`;
+                } else {
                     clearInterval(resultCountdownTimer);
                     resultCountdownTimer = null;
                     RESULT_SCREEN.style.display = 'none';
                     LOBBY_SCREEN.style.display = 'flex';
-                    document.getElementById('lobbyStatusText').textContent = "호스트가 게임을 시작할 때까지 대기 중...";
-                } else {
-                    RESULT_RETURN_TEXT.textContent = `${secondsLeft}초 후 대기실로 돌아갑니다...`;
+                    document.getElementById('lobbyStatusText').innerText = "호스트가 게임을 시작할 때까지 대기 중...";
                 }
             }, 1000);
         });
 
         socket.on('target_updated', (targetData) => {
-            if (gameMode === 'PRACTICE') return;
             myTargetId = targetData.id;
-            if (targetData.id) {
-                SoundFX.targetChange();
-                TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#2ecc71;">${targetData.nickname}</span>`;
-            } else {
-                TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#bdc3c7;">생존자 없음</span>`;
-            }
-            if (Object.keys(lastServerPlayers).length > 0) {
-                updateAllMinimaps(lastServerPlayers);
+            if (gameMode === 'MATCH') {
+                if (targetData.id) TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#2ecc71;">${targetData.nickname}</span>`;
+                else TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#bdc3c7;">생존자 없음</span>`;
             }
         });
 
-        socket.on('receive_garbage', (lines) => { 
-            if (gameMode === 'MATCH') { 
-                pendingGarbage += lines; 
-                updateGarbageMeter(); 
+        socket.on('receive_garbage', (lines) => {
+            if (gameMode === 'MATCH') {
+                pendingGarbage += lines;
+                updateGarbageMeter();
                 SoundFX.garbageReceive();
-            } 
+            }
         });
 
-        socket.on('ko_earned', (totalKOs) => { 
-            myKOs = totalKOs; 
-            updateBadgeUI(); 
-            showActionText("K.O. !!"); 
+        socket.on('ko_earned', (totalKOs) => {
+            myKOs = totalKOs;
+            updateBadgeUI();
+            showActionText("K.O. !!");
             SoundFX.ko();
         });
-
-        function renderOpponentPanel(container, opponentList, serverPlayers, blockSize, canvWidth, canvHeight) {
-            container.innerHTML = '';
-
-            if (opponentList.length === 0) {
-                const emptyMsg = document.createElement('div');
-                emptyMsg.className = 'enemies-empty-msg';
-                emptyMsg.innerHTML = '상대 플레이어<br>대기 중';
-                container.appendChild(emptyMsg);
-                return;
-            }
-
-            for (const id of opponentList) {
-                const p = serverPlayers[id];
-                const wrapper = document.createElement('div');
-                wrapper.className = 'enemy-wrapper';
-
-                const box = document.createElement('div');
-                box.className = 'enemy-box' + (myTargetId === id ? ' is-target' : '');
-                box.style.width = canvWidth + 'px';
-                box.style.height = canvHeight + 'px';
-
-                const canv = document.createElement('canvas');
-                canv.width = canvWidth;
-                canv.height = canvHeight;
-                const cCtx = canv.getContext('2d');
-                cCtx.fillStyle = '#141824';
-                cCtx.fillRect(0, 0, canvWidth, canvHeight);
-
-                if (!p.isAlive) {
-                    cCtx.fillStyle = 'rgba(231, 76, 60, 0.35)';
-                    cCtx.fillRect(0, 0, canvWidth, canvHeight);
-                } else {
-                    cCtx.fillStyle = (myTargetId === id) ? '#e74c3c' : '#bdc3c7';
-                    if (p.board) {
-                        for (let y = 0; y < 20; y++) {
-                            for (let x = 0; x < 10; x++) {
-                                if (p.board[y][x] === 1) {
-                                    cCtx.fillRect(x * blockSize, y * blockSize, blockSize, blockSize);
-                                    cCtx.strokeStyle = '#090c15';
-                                    cCtx.lineWidth = 0.5;
-                                    cCtx.strokeRect(x * blockSize, y * blockSize, blockSize, blockSize);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                const name = document.createElement('div');
-                name.className = 'enemy-id';
-                name.style.maxWidth = Math.max(canvWidth, 48) + 'px';
-                name.innerHTML = `${p.nickname}<br><span style="color:#f1c40f">★${p.koCount}</span>`;
-
-                box.appendChild(canv);
-                wrapper.appendChild(box);
-                wrapper.appendChild(name);
-                container.appendChild(wrapper);
-            }
-        }
 
         function sendBoardUpdate() {
             if (gameMode !== 'MATCH') return;
@@ -1136,49 +1108,33 @@
         }
 
         // ==========================================
-        // 테트리스 코어 엔진 및 SRS 데이터
+        // 캔버스 및 테트리스 게임 코어 로직
         // ==========================================
-        const canvas = document.getElementById('gameBoard'); 
-        const ctx = canvas.getContext('2d');
-        const holdCanvas = document.getElementById('holdBoard'); 
-        const holdCtx = holdCanvas.getContext('2d');
-        const nextCanvas = document.getElementById('nextBoard'); 
-        const nextCtx = nextCanvas.getContext('2d');
+        const canvas = document.getElementById('gameBoard'); const ctx = canvas.getContext('2d');
+        const holdCanvas = document.getElementById('holdBoard'); const holdCtx = holdCanvas.getContext('2d');
+        const nextCanvas = document.getElementById('nextBoard'); const nextCtx = nextCanvas.getContext('2d');
         
-        ctx.scale(30, 30); 
-        holdCtx.scale(30, 30); 
-        nextCtx.scale(30, 30);
+        ctx.scale(30, 30); holdCtx.scale(30, 30); nextCtx.scale(30, 30);
 
-        const PIECES = [ 
-            [], 
+        const PIECES = [
+            [],
             [[0,0,0,0], [1,1,1,1], [0,0,0,0], [0,0,0,0]], // I
-            [[2,0,0], [2,2,2], [0,0,0]],                   // J
-            [[0,0,3], [3,3,3], [0,0,0]],                   // L
+            [[2,0,0], [2,2,2], [0,0,0]],                 // J
+            [[0,0,3], [3,3,3], [0,0,0]],                 // L
             [[4,4], [4,4]],                               // O
-            [[0,5,5], [5,5,0], [0,0,0]],                   // S
-            [[6,6,0], [0,6,6], [0,0,0]],                   // Z
-            [[0,7,0], [7,7,7], [0,0,0]]                    // T
+            [[0,5,5], [5,5,0], [0,0,0]],                 // S
+            [[6,6,0], [0,6,6], [0,0,0]],                 // Z
+            [[0,7,0], [7,7,7], [0,0,0]]                  // T
         ];
-
-        // 공식 테트리스 가이드라인(Tetris Guideline) 정통 블록 색상
-        const COLORS = [
-            null,
-            '#00F0F0', // 1: I 블록 (시안 / 하늘색)
-            '#0044FF', // 2: J 블록 (파란색)
-            '#FF8800', // 3: L 블록 (주황색)
-            '#FFE600', // 4: O 블록 (노란색)
-            '#00E600', // 5: S 블록 (초록색)
-            '#FF1A1A', // 6: Z 블록 (빨간색)
-            '#A000F0', // 7: T 블록 (보라색)
-            '#636e72'  // 8: 쓰레기 블록 (회색)
-        ];
+        // 공식 테트리스 가이드라인 원색 팔레트 (I: 시안, J: 파랑, L: 주황, O: 노랑, S: 초록, Z: 빨강, T: 보라, 방해블록: 회색)
+        const COLORS = [null, '#00f0f0', '#0000f0', '#f0a000', '#f0f000', '#00f000', '#f00000', '#a000f0', '#636e72'];
         
-        const PIECE_OFFSETS = [ 
-            {x: 0, y: 0}, {x: 0, y: 0.5}, {x: 0.5, y: 1}, {x: 0.5, y: 1}, 
-            {x: 1, y: 1}, {x: 0.5, y: 1}, {x: 0.5, y: 1}, {x: 0.5, y: 1} 
+        const PIECE_OFFSETS = [
+            {x: 0, y: 0}, {x: 0, y: 0.5}, {x: 0.5, y: 1}, {x: 0.5, y: 1},
+            {x: 1, y: 1}, {x: 0.5, y: 1}, {x: 0.5, y: 1}, {x: 0.5, y: 1}
         ];
 
-        // 공식 테트리스 (SRS) Wall Kick(벽 차기) 좌표 테이블
+        // 공식 테트리스 (SRS) Wall Kick(벽 차기) 데이터
         const WALL_KICKS = {
             JLSTZ: {
                 '0_1': [[0,0], [-1,0], [-1, 1], [0,-2], [-1,-2]],
@@ -1202,9 +1158,7 @@
             }
         };
 
-        function createMatrix(w, h) { 
-            return Array.from({length: h}, () => new Array(w).fill(0)); 
-        }
+        function createMatrix(w, h) { return Array.from({length: h}, () => new Array(w).fill(0)); }
         const board = createMatrix(10, 20);
 
         const player = { pos: {x: 3, y: 0}, matrix: null, score: 0, pieceId: 0, lines: 0, level: 0, rotationIndex: 0 };
@@ -1213,7 +1167,7 @@
         let lockDelay = 500, lockTimer = 0, lockResets = 0;
         let isTouchingGround = false, lastActionWasRotate = false, actionTextTimeout;
 
-        // 시드 기반 의사 난수 생성기 (모든 플레이어 동일 블록 순서 보장)
+        // 시드 기반 난수 생성기
         function seededRandom() {
             const a = 1664525;
             const c = 1013904223;
@@ -1237,39 +1191,28 @@
                 nextQueue.push({ id: bag.pop() });
             }
         }
-
-        function getNextPiece() { 
-            ensureQueue(); 
-            return nextQueue.shift().id; 
-        }
+        function getNextPiece() { ensureQueue(); return nextQueue.shift().id; }
 
         function triggerGameOver() {
             if (gameMode === 'NONE') return;
 
-            // 연습 모드 중 천장에 닿으면 탈락 처리 없이 보드만 깔끔하게 리셋하여 계속 연습 가능
+            // 개인 연습 모드 중에는 보드만 초기화하고 계속 연습 진행
             if (gameMode === 'PRACTICE') {
                 board.forEach(row => row.fill(0));
-                heldId = 0;
-                canHold = true;
                 currentCombo = 0;
                 b2bActive = false;
-                pendingGarbage = 0;
-                updateGarbageMeter();
                 showActionText("<span style='color:#2ecc71;'>PRACTICE RESET</span>");
                 resetPlayer();
-                dropCounter = 0;
-                draw();
                 return;
             }
 
-            // 실전 대전 중 탈락 시 서버에 알리고 2초 뒤 개인 연습 모드로 자동 전환
+            // 실전 대전(MATCH) 탈락 처리 후 2초 뒤 자동으로 개인 연습 모드 전환
             socket.emit('game_over');
             SoundFX.gameOver();
             gameMode = 'NONE';
             stopGameLoop();
             resetInputState();
             resetTargetButton(false);
-            updateDangerState();
             DEAD_SCREEN.style.display = 'flex';
             draw();
 
@@ -1287,16 +1230,9 @@
             player.rotationIndex = 0;
             player.pos.y = 0;
             player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
-            canHold = true; 
-            lockTimer = 0; 
-            lockResets = 0; 
-            isTouchingGround = false; 
-            lastActionWasRotate = false;
+            canHold = true; lockTimer = 0; lockResets = 0; isTouchingGround = false; lastActionWasRotate = false;
 
-            if (collide(board, player)) { 
-                triggerGameOver(); 
-                return false; 
-            }
+            if (collide(board, player)) { triggerGameOver(); return false; }
             return true;
         }
 
@@ -1304,9 +1240,7 @@
             const m = obj.matrix, o = obj.pos;
             for (let y = 0; y < m.length; ++y) {
                 for (let x = 0; x < m[y].length; ++x) {
-                    if (m[y][x] !== 0 && (board[y + o.y] === undefined || board[y + o.y][x + o.x] === undefined || board[y + o.y][x + o.x] !== 0)) {
-                        return true;
-                    }
+                    if (m[y][x] !== 0 && (board[y + o.y] === undefined || board[y + o.y][x + o.x] === undefined || board[y + o.y][x + o.x] !== 0)) return true;
                 }
             }
             return false;
@@ -1326,25 +1260,22 @@
         }
 
         function showActionText(text) {
-            ACTION_TEXT.innerHTML = text; 
-            ACTION_TEXT.classList.remove('show-text'); 
-            void ACTION_TEXT.offsetWidth; 
+            ACTION_TEXT.innerHTML = text;
+            ACTION_TEXT.classList.remove('show-text');
+            void ACTION_TEXT.offsetWidth;
             ACTION_TEXT.classList.add('show-text');
-            clearTimeout(actionTextTimeout); 
-            actionTextTimeout = setTimeout(() => { 
-                ACTION_TEXT.classList.remove('show-text'); 
-            }, 1500);
+            clearTimeout(actionTextTimeout);
+            actionTextTimeout = setTimeout(() => { ACTION_TEXT.classList.remove('show-text'); }, 1500);
         }
 
         function checkTSpin() {
             if (player.pieceId !== 7 || !lastActionWasRotate) return false;
-            let corners = 0; 
-            const x = player.pos.x, y = player.pos.y;
+            let corners = 0; const x = player.pos.x, y = player.pos.y;
             const checks = [{cx: 0, cy: 0}, {cx: 2, cy: 0}, {cx: 0, cy: 2}, {cx: 2, cy: 2}];
-            checks.forEach(c => { 
-                const checkX = x + c.cx; 
-                const checkY = y + c.cy; 
-                if (checkY >= 20 || checkX < 0 || checkX >= 10 || board[checkY][checkX] !== 0) corners++; 
+            checks.forEach(c => {
+                const checkX = x + c.cx;
+                const checkY = y + c.cy;
+                if (checkY >= 20 || checkX < 0 || checkX >= 10 || board[checkY][checkX] !== 0) corners++;
             });
             return corners >= 3;
         }
@@ -1353,85 +1284,74 @@
             let isTopOut = false;
             for (let i = 0; i < lines; i++) {
                 if (board[0].some(cell => cell !== 0)) isTopOut = true;
-                board.shift(); 
+                board.shift();
                 const newLine = new Array(10).fill(8);
                 const emptyHole = Math.floor(seededRandom() * 10);
-                newLine[emptyHole] = 0; 
+                newLine[emptyHole] = 0;
                 board.push(newLine);
             }
             sendBoardUpdate();
             if (isTopOut) triggerGameOver();
         }
 
-        function lockPiece() {
+        function lockPiece(fromHardDrop = false) {
             const isTSpin = checkTSpin();
-            player.matrix.forEach((row, y) => { 
-                row.forEach((value, x) => { 
-                    if (value !== 0) board[y + player.pos.y][x + player.pos.x] = value; 
-                }); 
+            player.matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) board[y + player.pos.y][x + player.pos.x] = value;
+                });
             });
 
-            // 14층 이상 위기 상태였는지 기록
             const wasInDanger = getBoardHeight() >= 14;
 
             let clearedLines = 0;
             for (let y = board.length - 1; y >= 0; --y) {
                 let isFull = true;
-                for (let x = 0; x < board[y].length; ++x) { 
-                    if (board[y][x] === 0) { isFull = false; break; } 
+                for (let x = 0; x < board[y].length; ++x) {
+                    if (board[y][x] === 0) { isFull = false; break; }
                 }
-                if (isFull) { 
-                    const row = board.splice(y, 1)[0].fill(0); 
-                    board.unshift(row); 
-                    ++y; 
-                    clearedLines++; 
+                if (isFull) {
+                    const row = board.splice(y, 1)[0].fill(0);
+                    board.unshift(row);
+                    ++y;
+                    clearedLines++;
                 }
             }
 
             if (clearedLines > 0) {
-                player.lines += clearedLines; 
-                player.level = Math.floor(player.lines / 10);
-                let baseAttack = 0; 
-                let isDifficultClear = false; 
-                let actionMsg = "";
-
+                SoundFX.lineClear(clearedLines, isTSpin, currentCombo);
+                player.lines += clearedLines; player.level = Math.floor(player.lines / 10);
+                let baseAttack = 0; let isDifficultClear = false; let actionMsg = "";
                 if (isTSpin) {
-                    actionMsg = `T-SPIN ${['','SINGLE','DOUBLE','TRIPLE'][clearedLines]}!`; 
-                    baseAttack = clearedLines * 2; 
-                    isDifficultClear = true; 
+                    actionMsg = `T-SPIN ${['','SINGLE','DOUBLE','TRIPLE'][clearedLines]}!`;
+                    baseAttack = clearedLines * 2;
+                    isDifficultClear = true;
                     player.score += clearedLines * 1200;
                 } else {
-                    if (clearedLines === 4) { 
-                        actionMsg = "TETRIS!"; 
-                        baseAttack = 4; 
-                        isDifficultClear = true; 
-                    } else if (clearedLines >= 2) { 
-                        baseAttack = clearedLines - 1; 
-                    }
+                    if (clearedLines === 4) { actionMsg = "TETRIS!"; baseAttack = 4; isDifficultClear = true; }
+                    else if (clearedLines >= 2) { baseAttack = clearedLines - 1; }
                     player.score += [0, 100, 300, 500, 800][clearedLines];
                 }
 
-                if (isDifficultClear) { 
-                    if (b2bActive) { 
-                        baseAttack += 1; 
-                        actionMsg += "<br><span style='font-size:15px; color:#f1c40f;'>Back-to-Back!</span>"; 
-                    } 
-                    b2bActive = true; 
-                } else { 
-                    b2bActive = false; 
+                if (isDifficultClear) {
+                    if (b2bActive) {
+                        baseAttack += 1;
+                        actionMsg += "<br><span style='font-size:15px; color:#f1c40f;'>Back-to-Back!</span>";
+                    }
+                    b2bActive = true;
+                } else {
+                    b2bActive = false;
                 }
 
                 const comboTable = [0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5];
                 let comboBonus = comboTable[Math.min(currentCombo, 10)];
                 let finalAttack = baseAttack + comboBonus;
 
-                // 높이 위기 보너스 (+2줄)
                 if (wasInDanger) {
                     finalAttack += 2;
                     actionMsg += (actionMsg ? "<br>" : "") + "<span style='font-size:16px; color:#ff4757;'>DANGER BONUS! (+2)</span>";
                 }
 
-                // 퍼펙트 클리어 보너스 (+10줄)
                 const isPerfectClear = board.every(row => row.every(cell => cell === 0));
                 if (isPerfectClear) {
                     finalAttack += 10;
@@ -1442,52 +1362,56 @@
                     actionMsg += (actionMsg ? "<br>" : "") + `<span style='font-size:17px; color:#54a0ff;'>${currentCombo} COMBO!</span>`;
                 }
                 if (actionMsg !== "") showActionText(actionMsg);
-                SoundFX.lineClear(clearedLines, isTSpin, currentCombo);
                 currentCombo++;
 
-                if (finalAttack > 0 && myBadgeLevel > 0) {
-                    finalAttack += Math.ceil(finalAttack * (myBadgeLevel * 0.25));
-                }
-
-                if (finalAttack > 0) {
-                    if (pendingGarbage > 0) {
-                        if (finalAttack >= pendingGarbage) { 
-                            finalAttack -= pendingGarbage; 
-                            pendingGarbage = 0; 
-                        } else { 
-                            pendingGarbage -= finalAttack; 
-                            finalAttack = 0; 
-                        } 
-                        updateGarbageMeter();
+                // 실전 대전(MATCH)일 때만 뱃지 보너스 및 서버 공격 전송
+                if (gameMode === 'MATCH') {
+                    if (finalAttack > 0 && myBadgeLevel > 0) {
+                        finalAttack += Math.ceil(finalAttack * (myBadgeLevel * 0.25));
                     }
-                    if (finalAttack > 0 && gameMode === 'MATCH') socket.emit('send_attack', finalAttack);
+
+                    if (finalAttack > 0) {
+                        if (pendingGarbage > 0) {
+                            if (finalAttack >= pendingGarbage) {
+                                finalAttack -= pendingGarbage;
+                                pendingGarbage = 0;
+                            } else {
+                                pendingGarbage -= finalAttack;
+                                finalAttack = 0;
+                            }
+                            updateGarbageMeter();
+                        }
+                        if (finalAttack > 0) socket.emit('send_attack', finalAttack);
+                    }
+                    sendBoardUpdate();
                 }
-                sendBoardUpdate();
             } else {
-                SoundFX.lock();
+                if (!fromHardDrop) {
+                    SoundFX.lock();
+                }
                 currentCombo = 0;
-                if (pendingGarbage > 0) { 
-                    addGarbageLines(pendingGarbage); 
-                    pendingGarbage = 0; 
-                    updateGarbageMeter(); 
-                } else { 
-                    sendBoardUpdate(); 
+                if (gameMode === 'MATCH') {
+                    if (pendingGarbage > 0) {
+                        addGarbageLines(pendingGarbage);
+                        pendingGarbage = 0;
+                        updateGarbageMeter();
+                    } else {
+                        sendBoardUpdate();
+                    }
                 }
             }
 
             if (gameMode === 'NONE') return;
-            updateScore(); 
-            resetPlayer(); 
-            dropCounter = 0;
+            updateScore(); resetPlayer(); dropCounter = 0;
         }
 
         function rotate(matrix, dir) {
-            for (let y = 0; y < matrix.length; ++y) { 
-                for (let x = 0; x < y; ++x) { 
-                    [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]]; 
-                } 
+            for (let y = 0; y < matrix.length; ++y) {
+                for (let x = 0; x < y; ++x) {
+                    [matrix[x][y], matrix[y][x]] = [matrix[y][x], matrix[x][y]];
+                }
             }
-            if (dir > 0) matrix.forEach(row => row.reverse()); 
+            if (dir > 0) matrix.forEach(row => row.reverse());
             else matrix.reverse();
         }
 
@@ -1525,13 +1449,13 @@
         }
 
         function playerMove(dir) {
-            player.pos.x += dir; 
-            if (collide(board, player)) { 
-                player.pos.x -= dir; 
-                return false; 
+            player.pos.x += dir;
+            if (collide(board, player)) {
+                player.pos.x -= dir;
+                return false;
             }
-            lastActionWasRotate = false; 
-            resetLockDelay(); 
+            lastActionWasRotate = false;
+            resetLockDelay();
             SoundFX.move();
             return true;
         }
@@ -1553,13 +1477,11 @@
             }
         }
 
-        function hardDrop() { 
-            while (!collide(board, player)) { 
-                player.pos.y++; 
-            } 
-            player.pos.y--; 
+        function hardDrop() {
+            while (!collide(board, player)) { player.pos.y++; }
+            player.pos.y--;
             SoundFX.hardDrop();
-            lockPiece(); 
+            lockPiece(true);
         }
 
         function holdPiece() {
@@ -1577,27 +1499,22 @@
                 player.pos.y = 0;
                 player.pos.x = Math.floor((board[0].length / 2) - (player.matrix[0].length / 2));
             }
-            canHold = false; 
-            lockTimer = 0; 
-            isTouchingGround = false;
+            canHold = false; lockTimer = 0; isTouchingGround = false;
         }
 
-        function resetLockDelay() { 
-            if (isTouchingGround && lockResets < 15) { 
-                lockTimer = 0; 
-                lockResets++; 
-            } 
+        function resetLockDelay() {
+            if (isTouchingGround && lockResets < 15) {
+                lockTimer = 0;
+                lockResets++;
+            }
         }
 
-        // ==========================================
-        // 렌더링 (슬림한 다크 외곽선 및 고대비 그림자 적용)
-        // ==========================================
-        function drawGrid(ctx, w, h) { 
-            ctx.strokeStyle = '#252d42'; 
-            ctx.lineWidth = 0.05; 
+        function drawGrid(targetCtx, w, h) {
+            targetCtx.strokeStyle = '#252d42';
+            targetCtx.lineWidth = 0.05;
             for (let y = 0; y < h; y++) {
                 for (let x = 0; x < w; x++) {
-                    ctx.strokeRect(x, y, 1, 1); 
+                    targetCtx.strokeRect(x, y, 1, 1);
                 }
             }
         }
@@ -1606,38 +1523,28 @@
             matrix.forEach((row, y) => {
                 row.forEach((value, x) => {
                     if (value !== 0) {
-                        const px = x + offset.x;
-                        const py = y + offset.y;
-
                         if (!isGhost) {
-                            // 1. 블록 본체 색상
                             targetCtx.fillStyle = COLORS[value];
-                            targetCtx.fillRect(px, py, 1, 1);
-
-                            // 2. 상단·좌측 은은한 입체 하이라이트
-                            targetCtx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-                            targetCtx.fillRect(px, py, 1, 0.1);
-                            targetCtx.fillRect(px, py, 0.1, 1);
-
-                            // 3. 경계 구분을 위한 슬림한 다크 네이비(#090c15) 외곽선 적용
+                            targetCtx.fillRect(x + offset.x, y + offset.y, 1, 1);
+                            // 얇고 선명한 어두운 테두리 적용
                             targetCtx.strokeStyle = '#090c15';
                             targetCtx.lineWidth = 0.05;
-                            targetCtx.strokeRect(px + 0.025, py + 0.025, 0.95, 0.95);
+                            targetCtx.strokeRect(x + offset.x + 0.025, y + offset.y + 0.025, 0.95, 0.95);
                         } else {
-                            // 그림자(Ghost): 슬림한 어두운 외곽선 + 블록 고유 색상 이중 프레임
+                            // 블록 고유 색상의 그림자(Ghost) 채우기 및 이중 외곽선
                             const prevAlpha = targetCtx.globalAlpha;
-                            targetCtx.globalAlpha = 0.2;
+                            targetCtx.globalAlpha = 0.25;
                             targetCtx.fillStyle = COLORS[value];
-                            targetCtx.fillRect(px, py, 1, 1);
+                            targetCtx.fillRect(x + offset.x, y + offset.y, 1, 1);
 
-                            targetCtx.globalAlpha = 0.85;
+                            targetCtx.globalAlpha = 0.9;
                             targetCtx.strokeStyle = '#090c15';
                             targetCtx.lineWidth = 0.05;
-                            targetCtx.strokeRect(px + 0.025, py + 0.025, 0.95, 0.95);
+                            targetCtx.strokeRect(x + offset.x + 0.025, y + offset.y + 0.025, 0.95, 0.95);
 
                             targetCtx.strokeStyle = COLORS[value];
                             targetCtx.lineWidth = 0.05;
-                            targetCtx.strokeRect(px + 0.055, py + 0.055, 0.89, 0.89);
+                            targetCtx.strokeRect(x + offset.x + 0.06, y + offset.y + 0.06, 0.88, 0.88);
                             targetCtx.globalAlpha = prevAlpha;
                         }
                     }
@@ -1646,8 +1553,8 @@
         }
 
         function drawNext() {
-            nextCtx.fillStyle = '#141824'; 
-            nextCtx.fillRect(0, 0, 4, 10); 
+            nextCtx.fillStyle = '#141824';
+            nextCtx.fillRect(0, 0, 4, 10);
             ensureQueue();
             for (let i = 0; i < 3; i++) {
                 if (nextQueue[i]) {
@@ -1661,41 +1568,38 @@
 
         function draw() {
             updateDangerState();
-            ctx.fillStyle = '#141824'; 
-            ctx.fillRect(0, 0, 10, 20); 
-            drawGrid(ctx, 10, 20); 
+            ctx.fillStyle = '#141824';
+            ctx.fillRect(0, 0, 10, 20);
+            drawGrid(ctx, 10, 20);
             drawMatrix(board, {x: 0, y: 0});
             
             if (gameMode !== 'NONE' && player.matrix) {
                 const ghost = { matrix: player.matrix, pos: { x: player.pos.x, y: player.pos.y } };
-                while (!collide(board, ghost)) ghost.pos.y++; 
+                while (!collide(board, ghost)) ghost.pos.y++;
                 ghost.pos.y--; 
                 drawMatrix(ghost.matrix, ghost.pos, ctx, true);
 
-                if (isTouchingGround && Math.floor(Date.now() / 100) % 2 === 0) {
-                    ctx.globalAlpha = 0.8;
-                }
-                drawMatrix(player.matrix, player.pos); 
+                if (isTouchingGround && Math.floor(Date.now() / 100) % 2 === 0) ctx.globalAlpha = 0.8;
+                drawMatrix(player.matrix, player.pos);
                 ctx.globalAlpha = 1.0;
             }
-
-            holdCtx.fillStyle = '#141824'; 
+            holdCtx.fillStyle = '#141824';
             holdCtx.fillRect(0, 0, 4, 4);
+            
             if (heldId !== 0) {
                 drawMatrix(PIECES[heldId], PIECE_OFFSETS[heldId], holdCtx);
             }
             drawNext();
         }
 
-        // ==========================================
-        // 메인 게임 루프 (60FPS)
-        // ==========================================
         function update(time = performance.now()) {
-            if (gameMode === 'NONE') return;
+            if (gameMode === 'NONE') {
+                rafId = null;
+                return;
+            }
             const deltaTime = Math.min(time - lastTime, 100);
             lastTime = time;
 
-            // 좌우 이동 처리 (마지막 입력 우선)
             if (lastHorizontalDir === 'left' && keys.left) {
                 keyTimers.left += deltaTime;
                 while (keyTimers.left > DAS) {
@@ -1716,7 +1620,6 @@
                 }
             }
 
-            // 소프트 드롭 처리
             if (keys.down) {
                 keyTimers.down += deltaTime;
                 const softDropInterval = ARR * 1.5;
@@ -1731,7 +1634,6 @@
                 keyTimers.down = 0;
             }
 
-            // 시간 경과 및 높이에 따른 중력(낙하 속도) 계산
             let elapsedMinutes = (time - gameStartTime) / 60000;
             let timeMultiplier = Math.max(0.3, 1 - (elapsedMinutes * 0.1));
 
@@ -1742,31 +1644,29 @@
             currentDropInterval = Math.max(50, currentDropInterval); 
 
             player.pos.y++;
-            if (collide(board, player)) { 
-                player.pos.y--; 
-                isTouchingGround = true; 
-            } else { 
-                player.pos.y--; 
-                isTouchingGround = false; 
-                dropCounter += deltaTime; 
-                if (dropCounter > currentDropInterval) { 
-                    playerDrop(false); 
-                } 
+            if (collide(board, player)) {
+                player.pos.y--;
+                isTouchingGround = true;
+            } else {
+                player.pos.y--;
+                isTouchingGround = false;
+                dropCounter += deltaTime;
+                if (dropCounter > currentDropInterval) {
+                    playerDrop(false);
+                }
             }
 
-            if (isTouchingGround) { 
-                lockTimer += deltaTime; 
-                if (lockTimer >= lockDelay) lockPiece(); 
+            if (isTouchingGround) {
+                lockTimer += deltaTime;
+                if (lockTimer >= lockDelay) lockPiece(false);
             }
 
-            if (gameMode !== 'NONE') {
-                draw(); 
-                rafId = requestAnimationFrame(update);
-            }
+            draw();
+            rafId = requestAnimationFrame(update);
         }
 
         // ==========================================
-        // 키보드 및 창 포커스 이벤트 리스너
+        // 키보드 입력 이벤트
         // ==========================================
         document.addEventListener('keydown', event => {
             SoundFX.unlock();
@@ -1780,8 +1680,8 @@
             if (gameMode === 'NONE') return;
             
             const preventKeys = [
-                'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
-                'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 
+                'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+                'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight',
                 'AltLeft', 'AltRight', 'Tab'
             ];
             if (preventKeys.includes(event.code)) event.preventDefault();
