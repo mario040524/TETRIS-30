@@ -2,6 +2,7 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>모던 테트리스 99 배틀로얄</title>
     <style>
         body { 
@@ -12,16 +13,39 @@
         /* 좌·중·우 완벽 대칭 레이아웃: 메인 게임 보드를 화면 정중앙(50%)에 고정 */
         .main-container { 
             display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; 
-            gap: 28px; width: 100%; max-width: 100vw; padding: 0 20px; box-sizing: border-box; 
+            gap: 20px; width: 100%; max-width: 1440px; padding: 0 24px; box-sizing: border-box; 
         }
-        #enemiesGridLeft { justify-self: end; }
-        #enemiesGridRight { justify-self: start; }
         .game-wrapper { 
             display: flex; align-items: flex-start; gap: 18px; position: relative; flex-shrink: 0; 
         }
+        /* 좌우 보조 패널 (HOLD / SCORE / K.O. / NEXT / TARGET) */
         .side-panel {
             background-color: #111; padding: 15px; border: 4px solid #34495e;
             border-radius: 8px; text-align: center; box-shadow: 0 0 15px rgba(0,0,0,0.5); width: 120px;
+        }
+        /* 좌우 양옆 상대방 미니맵 패널: 중앙 게임판 옆에 적정 폭(최대 320px)으로 밀착 배치 */
+        .enemies-panel {
+            display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 12px;
+            background: #111; padding: 14px; border: 4px solid #34495e; border-radius: 8px;
+            width: 100%; max-width: 320px; min-width: 0; height: 608px; overflow-y: auto; box-sizing: border-box;
+            box-shadow: 0 0 15px rgba(0,0,0,0.45);
+        }
+        #enemiesGridLeft { justify-self: end; }
+        #enemiesGridRight { justify-self: start; }
+        .enemies-empty-msg {
+            margin: auto; color: #576574; font-size: 13px; font-weight: bold;
+            text-align: center; line-height: 1.6; letter-spacing: 1px;
+        }
+        .enemy-wrapper { display: flex; flex-direction: column; align-items: center; gap: 4px; transition: all 0.3s ease; }
+        .enemy-box { background: #141824; border: 2px solid #555; position: relative; }
+        .enemy-box.is-target { border-color: #e74c3c; box-shadow: 0 0 10px #e74c3c; }
+        .enemy-box canvas { display: block; }
+        .enemy-id { font-size: 11px; color: #ecf0f1; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        @media (max-width: 1280px) {
+            .main-container { gap: 14px; padding: 0 12px; }
+            .game-wrapper { gap: 12px; }
+            .enemies-panel { padding: 10px; gap: 10px; }
         }
         h3 { margin-top: 0; margin-bottom: 10px; color: #ecf0f1; font-size: 18px; letter-spacing: 2px; }
         
@@ -103,7 +127,7 @@
         .overlay button.start-btn { background-color: #e74c3c; border-color: #c0392b; }
         .overlay button.start-btn:hover { background-color: #c0392b; }
 
-        /* 최종 순위 및 시상대(Podium) 스타일 */
+        /* 최종 순위 시상대(Podium) 스타일 */
         #resultScreen {
             border-radius: 12px;
             background: rgba(13, 18, 30, 0.96);
@@ -215,31 +239,81 @@
             background-color: #444; border-color: #333; color: #999; cursor: not-allowed;
         }
 
-        /* 좌우 양옆 상대방 미니맵 패널 (메인 보드 외곽 높이 608px과 정확히 일치) */
-        .enemies-panel {
-            display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 12px;
-            background: #111; padding: 14px; border: 4px solid #34495e; border-radius: 8px;
-            width: 280px; height: 608px; overflow-y: auto; box-sizing: border-box;
-            box-shadow: 0 0 15px rgba(0,0,0,0.45);
+        #muteBtn {
+            margin-top: 16px; width: 100%; padding: 8px 4px; font-size: 12px; font-weight: bold;
+            color: #ecf0f1; background-color: #2c3e50; border: 2px solid #4a627a;
+            border-radius: 5px; cursor: pointer; transition: 0.2s;
         }
-        .enemies-empty-msg {
-            margin: auto; color: #576574; font-size: 13px; font-weight: bold;
-            text-align: center; line-height: 1.6; letter-spacing: 1px;
+        #muteBtn:hover {
+            background-color: #34495e; transform: scale(1.03);
         }
-        .enemy-wrapper { display: flex; flex-direction: column; align-items: center; gap: 4px; transition: all 0.3s ease; }
-        .enemy-box { background: #141824; border: 2px solid #555; position: relative; }
-        .enemy-box.is-target { border-color: #e74c3c; box-shadow: 0 0 10px #e74c3c; }
-        .enemy-box canvas { display: block; }
-        .enemy-id { font-size: 11px; color: #ecf0f1; font-weight: bold; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #muteBtn.muted {
+            background-color: #222; border-color: #555; color: #7f8c8d;
+        }
 
-        @media (max-width: 1280px) {
-            .main-container { gap: 16px; padding: 0 12px; }
-            .game-wrapper { gap: 12px; }
-            .enemies-panel { width: 220px; padding: 10px; gap: 10px; }
+        /* 상단 중앙 실시간 전투 로그 */
+        #battleLogContainer {
+            position: fixed;
+            top: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            z-index: 50;
+            pointer-events: none;
+            width: max-content;
+            max-width: 90vw;
+        }
+        .battle-log-item {
+            background: rgba(13, 18, 30, 0.88);
+            border: 1px solid #34495e;
+            border-left: 4px solid #3498db;
+            color: #ecf0f1;
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.3px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+            backdrop-filter: blur(4px);
+            animation: logSlideIn 0.25s ease-out forwards;
+            transition: opacity 0.4s ease, transform 0.4s ease;
+            white-space: nowrap;
+        }
+        .battle-log-item.log-ko {
+            border-left-color: #ff4757;
+            background: rgba(35, 14, 20, 0.92);
+        }
+        .battle-log-item.log-attack {
+            border-left-color: #f1c40f;
+        }
+        .battle-log-item.log-eliminated {
+            border-left-color: #7f8c8d;
+            color: #bdc3c7;
+        }
+        .battle-log-item.log-system {
+            border-left-color: #2ecc71;
+            color: #2ecc71;
+        }
+        .battle-log-item.is-mine {
+            box-shadow: 0 0 14px rgba(241, 196, 15, 0.45);
+            border-color: rgba(241, 196, 15, 0.75);
+        }
+        .battle-log-item.fade-out {
+            opacity: 0;
+            transform: translateY(-8px);
+        }
+        @keyframes logSlideIn {
+            from { opacity: 0; transform: translateY(-12px) scale(0.96); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
         }
     </style>
 </head>
 <body>
+    <!-- 상단 중앙 전투 로그 컨테이너 -->
+    <div id="battleLogContainer"></div>
 
     <div class="main-container">
         <!-- 왼쪽 상대방 미니맵 영역 -->
@@ -257,6 +331,7 @@
                 <h3 style="margin-top: 20px;">K.O.</h3>
                 <div id="koDisplay" class="ko-display">0</div>
                 <div id="badgeDisplay" class="badge-info">Lv.0 (+0%)</div>
+                <button id="muteBtn" title="단축키: M">🔊 효과음 ON [M]</button>
             </div>
 
             <div class="canvas-container">
@@ -296,8 +371,7 @@
                 <button id="changeTargetBtn" disabled>타겟 변경 [Q]</button>
             </div>
 
-            <!-- 시상대 및 전체 순위 오버레이 -->
-            <!-- 시상대 (1, 2, 3등) 오버레이 -->
+            <!-- TOP 3 시상대 오버레이 -->
             <div id="resultScreen" class="overlay" style="display:none;">
                 <h2 id="winnerText">🏆 TOP 3 시상대 🏆</h2>
                 <p id="resultSubtitle" class="result-subtitle"></p>
@@ -360,7 +434,277 @@
         const PODIUM_CONTAINER = document.getElementById('podiumContainer');
         const RESULT_SUBTITLE = document.getElementById('resultSubtitle');
         const RESULT_RETURN_TEXT = document.getElementById('resultReturnText');
+        const MUTE_BTN = document.getElementById('muteBtn');
+        const BATTLE_LOG_CONTAINER = document.getElementById('battleLogContainer');
         let resultCountdownTimer = null;
+
+        // ==========================================
+        // 상단 중앙 실시간 전투 로그 출력 관리
+        // ==========================================
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function addBattleLog(htmlContent, typeClass = 'log-system', isMine = false) {
+            if (!BATTLE_LOG_CONTAINER) return;
+            const item = document.createElement('div');
+            item.className = `battle-log-item ${typeClass}` + (isMine ? ' is-mine' : '');
+            item.innerHTML = htmlContent;
+            BATTLE_LOG_CONTAINER.appendChild(item);
+
+            // 최대 3줄까지만 화면에 유지
+            while (BATTLE_LOG_CONTAINER.children.length > 3) {
+                BATTLE_LOG_CONTAINER.removeChild(BATTLE_LOG_CONTAINER.firstChild);
+            }
+
+            // 4초 뒤 부드럽게 사라진 후 DOM에서 제거
+            setTimeout(() => {
+                item.classList.add('fade-out');
+                setTimeout(() => {
+                    if (item.parentNode === BATTLE_LOG_CONTAINER) {
+                        BATTLE_LOG_CONTAINER.removeChild(item);
+                    }
+                }, 400);
+            }, 4000);
+        }
+
+        socket.on('battle_log', (data) => {
+            if (!data) return;
+            if (data.type === 'KO') {
+                const isMine = data.killerId === socket.id || data.victimId === socket.id;
+                const killerName = escapeHtml(data.killer);
+                const victimName = escapeHtml(data.victim);
+                addBattleLog(
+                    `🔥 <span style="color:#ff6b6b;">${killerName}</span> ➔ <span style="color:#dfe6e9;">${victimName}</span> K.O.! <span style="color:#f1c40f;">(★${data.koCount})</span>`,
+                    'log-ko',
+                    isMine
+                );
+            } else if (data.type === 'HEAVY_ATTACK') {
+                const isMine = data.attackerId === socket.id || data.targetId === socket.id;
+                const attackerName = escapeHtml(data.attacker);
+                const targetName = escapeHtml(data.target);
+                addBattleLog(
+                    `⚡ <span style="color:#f1c40f;">${attackerName}</span> ➔ <span style="color:#dfe6e9;">${targetName}</span> <span style="color:#ff7675;">+${data.lines}줄 강타!</span>`,
+                    'log-attack',
+                    isMine
+                );
+            } else if (data.type === 'ELIMINATED') {
+                const isMine = data.victimId === socket.id;
+                const victimName = escapeHtml(data.victim);
+                addBattleLog(
+                    `💀 <span style="color:#b2bec3;">${victimName}</span> 탈락`,
+                    'log-eliminated',
+                    isMine
+                );
+            }
+        });
+
+        let lastServerPlayers = {};
+
+        function calculateDynamicBlockSize(panelEl, count) {
+            if (count <= 0) return 12;
+            const style = getComputedStyle(panelEl);
+            const padX = (parseFloat(style.paddingLeft) || 14) + (parseFloat(style.paddingRight) || 14);
+            const padY = (parseFloat(style.paddingTop) || 14) + (parseFloat(style.paddingBottom) || 14);
+            const gap = parseFloat(style.gap) || 12;
+
+            const availW = Math.max(140, (panelEl.clientWidth || 280) - padX);
+            const availH = Math.max(300, (panelEl.clientHeight || 600) - padY);
+
+            // 패널 가로·세로 공간 안에 스크롤 없이 들어가는 최대 블록 크기(15px ~ 3px) 자동 계산
+            for (let b = 15; b >= 3; b--) {
+                const itemW = b * 10 + 6;
+                const itemH = b * 20 + 38;
+                const cols = Math.max(1, Math.floor((availW + gap) / (itemW + gap)));
+                const rows = Math.ceil(count / cols);
+                const totalH = rows * itemH + (rows - 1) * gap;
+                if (totalH <= availH) {
+                    return b;
+                }
+            }
+            return 3;
+        }
+
+        function updateAllMinimaps(serverPlayers) {
+            lastServerPlayers = serverPlayers || {};
+            const opponentIds = Object.keys(lastServerPlayers).filter(id => id !== socket.id);
+            PLAYER_COUNT_TEXT.innerText = `접속 인원: ${Object.keys(lastServerPlayers).length}명`;
+
+            // 상대 플레이어를 왼쪽·오른쪽 패널에 번갈아 배치하여 좌우 대칭 균형 유지
+            const leftOpponents = opponentIds.filter((_, idx) => idx % 2 === 0);
+            const rightOpponents = opponentIds.filter((_, idx) => idx % 2 === 1);
+            const perSideCount = Math.max(leftOpponents.length, rightOpponents.length);
+
+            const blockSize = calculateDynamicBlockSize(ENEMIES_GRID_LEFT, perSideCount);
+            const canvWidth = blockSize * 10;
+            const canvHeight = blockSize * 20;
+
+            renderOpponentPanel(ENEMIES_GRID_LEFT, leftOpponents, lastServerPlayers, blockSize, canvWidth, canvHeight);
+            renderOpponentPanel(ENEMIES_GRID_RIGHT, rightOpponents, lastServerPlayers, blockSize, canvWidth, canvHeight);
+        }
+
+        socket.on('update_minimaps', (serverPlayers) => {
+            updateAllMinimaps(serverPlayers);
+        });
+
+        window.addEventListener('resize', () => {
+            if (Object.keys(lastServerPlayers).length > 0) {
+                updateAllMinimaps(lastServerPlayers);
+            }
+        });
+
+        // ==========================================
+        // Web Audio API 실시간 신디사이저 효과음 엔진
+        // ==========================================
+        const SoundFX = (() => {
+            let audioCtx = null;
+            let isMuted = false;
+
+            try {
+                isMuted = localStorage.getItem('tetris99_muted') === 'true';
+            } catch (e) {
+                isMuted = false;
+            }
+
+            function ensureContext() {
+                if (!audioCtx) {
+                    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContextClass) {
+                        audioCtx = new AudioContextClass();
+                    }
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume().catch(() => {});
+                }
+                return audioCtx;
+            }
+
+            function playTone(freq, endFreq, duration, type = 'sine', volume = 0.12, delay = 0) {
+                if (isMuted) return;
+                const ctx = ensureContext();
+                if (!ctx) return;
+
+                const now = ctx.currentTime + delay;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, now);
+                if (endFreq && endFreq !== freq) {
+                    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+                }
+
+                gain.gain.setValueAtTime(0.0001, now);
+                gain.gain.linearRampToValueAtTime(volume, now + 0.008);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + duration + 0.01);
+            }
+
+            function updateMuteUI() {
+                if (!MUTE_BTN) return;
+                if (isMuted) {
+                    MUTE_BTN.textContent = '🔇 효과음 OFF [M]';
+                    MUTE_BTN.classList.add('muted');
+                } else {
+                    MUTE_BTN.textContent = '🔊 효과음 ON [M]';
+                    MUTE_BTN.classList.remove('muted');
+                }
+            }
+
+            updateMuteUI();
+
+            return {
+                unlock: () => ensureContext(),
+                toggleMute: () => {
+                    isMuted = !isMuted;
+                    try {
+                        localStorage.setItem('tetris99_muted', String(isMuted));
+                    } catch (e) {}
+                    updateMuteUI();
+                    if (!isMuted) {
+                        playTone(523.25, 659.25, 0.09, 'sine', 0.1);
+                    }
+                },
+                move: () => {
+                    playTone(260, 210, 0.032, 'triangle', 0.055);
+                },
+                softDrop: () => {
+                    playTone(190, 150, 0.025, 'sine', 0.04);
+                },
+                rotate: () => {
+                    playTone(360, 560, 0.06, 'sine', 0.09);
+                },
+                hardDrop: () => {
+                    playTone(170, 42, 0.12, 'sine', 0.22);
+                    playTone(420, 110, 0.05, 'triangle', 0.09);
+                },
+                hold: () => {
+                    playTone(440, 440, 0.045, 'sine', 0.08, 0);
+                    playTone(587.33, 587.33, 0.06, 'sine', 0.08, 0.045);
+                },
+                lock: () => {
+                    playTone(135, 85, 0.05, 'triangle', 0.08);
+                },
+                lineClear: (lines, isTSpin, combo) => {
+                    const pitchBoost = Math.pow(1.045, Math.min(combo, 10));
+                    if (isTSpin || lines >= 4) {
+                        const notes = [523.25, 659.25, 783.99, 1046.5];
+                        notes.forEach((n, idx) => {
+                            playTone(n * pitchBoost, n * pitchBoost * 1.02, 0.16, 'triangle', 0.13, idx * 0.045);
+                        });
+                    } else {
+                        const baseNotes = [523.25, 659.25, 783.99];
+                        for (let i = 0; i < lines; i++) {
+                            const freq = baseNotes[i] * pitchBoost;
+                            playTone(freq, freq * 1.03, 0.13, 'sine', 0.12, i * 0.045);
+                        }
+                    }
+                },
+                garbageReceive: () => {
+                    playTone(145, 95, 0.09, 'sawtooth', 0.09, 0);
+                    playTone(130, 85, 0.11, 'sawtooth', 0.09, 0.1);
+                },
+                targetChange: () => {
+                    playTone(740, 987.77, 0.075, 'sine', 0.08);
+                },
+                ko: () => {
+                    const fanfare = [587.33, 739.99, 880, 1174.66];
+                    fanfare.forEach((n, idx) => {
+                        playTone(n, n, 0.14, 'triangle', 0.14, idx * 0.05);
+                    });
+                },
+                gameStart: () => {
+                    playTone(523.25, 523.25, 0.09, 'triangle', 0.11, 0);
+                    playTone(783.99, 783.99, 0.18, 'triangle', 0.13, 0.1);
+                },
+                gameOver: () => {
+                    const notes = [329.63, 311.13, 293.66, 261.63];
+                    notes.forEach((n, idx) => {
+                        playTone(n, n * 0.96, 0.16, 'sawtooth', 0.08, idx * 0.11);
+                    });
+                },
+                win: () => {
+                    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+                    notes.forEach((n, idx) => {
+                        playTone(n, n, 0.2, 'triangle', 0.14, idx * 0.07);
+                    });
+                }
+            };
+        })();
+
+        MUTE_BTN.addEventListener('click', () => {
+            SoundFX.toggleMute();
+            MUTE_BTN.blur();
+        });
 
         // ==========================================
         // 게임 루프 및 개인 연습 모드 전환 제어
@@ -514,6 +858,8 @@
         }
 
         JOIN_BTN.addEventListener('click', () => {
+            SoundFX.unlock();
+            SoundFX.targetChange();
             myNickname = NICKNAME_INPUT.value.trim() || `Player${Math.floor(Math.random()*1000)}`;
             socket.emit('join_lobby', myNickname);
             NICKNAME_SCREEN.style.display = 'none';
@@ -547,6 +893,10 @@
                 clearTimeout(practiceTransitionTimeout);
                 practiceTransitionTimeout = null;
             }
+            if (resultCountdownTimer) {
+                clearInterval(resultCountdownTimer);
+                resultCountdownTimer = null;
+            }
 
             LOBBY_SCREEN.style.display = 'none';
             DEAD_SCREEN.style.display = 'none';
@@ -561,6 +911,7 @@
             player.lines = 0; 
             player.level = 0;
             myKOs = 0; 
+            myTargetId = null;
             currentCombo = 0; 
             b2bActive = false; 
             pendingGarbage = 0;
@@ -580,6 +931,9 @@
             resetPlayer(); 
             updateScore(); 
             resetTargetButton(true);
+            SoundFX.gameStart();
+            BATTLE_LOG_CONTAINER.innerHTML = '';
+            addBattleLog('⚔️ 배틀로얄 시작! 최후의 1인이 되세요!', 'log-system', false);
             draw();
             sendBoardUpdate(); 
             startGameLoop(); 
@@ -649,6 +1003,8 @@
             const rankings = Array.isArray(payload?.rankings) ? payload.rankings : [];
 
             gameMode = 'NONE'; 
+            myTargetId = null;
+            TARGET_DISPLAY.innerHTML = 'TARGET<br>-- 대기 중 --';
             stopGameLoop();
             resetInputState();
             resetTargetButton(false);
@@ -660,6 +1016,7 @@
             
             if (winnerNickname === myNickname) {
                 document.getElementById('winnerText').textContent = "🎉 최후의 1인 우승! 🎉";
+                SoundFX.win();
             } else {
                 document.getElementById('winnerText').textContent = "🏆 TOP 3 시상대 🏆";
             }
@@ -688,9 +1045,13 @@
             if (gameMode === 'PRACTICE') return;
             myTargetId = targetData.id;
             if (targetData.id) {
+                SoundFX.targetChange();
                 TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#2ecc71;">${targetData.nickname}</span>`;
             } else {
                 TARGET_DISPLAY.innerHTML = `TARGET<br><span style="color:#bdc3c7;">생존자 없음</span>`;
+            }
+            if (Object.keys(lastServerPlayers).length > 0) {
+                updateAllMinimaps(lastServerPlayers);
             }
         });
 
@@ -698,6 +1059,7 @@
             if (gameMode === 'MATCH') { 
                 pendingGarbage += lines; 
                 updateGarbageMeter(); 
+                SoundFX.garbageReceive();
             } 
         });
 
@@ -705,6 +1067,7 @@
             myKOs = totalKOs; 
             updateBadgeUI(); 
             showActionText("K.O. !!"); 
+            SoundFX.ko();
         });
 
         function renderOpponentPanel(container, opponentList, serverPlayers, blockSize, canvWidth, canvHeight) {
@@ -765,30 +1128,6 @@
                 container.appendChild(wrapper);
             }
         }
-
-        socket.on('update_minimaps', (serverPlayers) => {
-            const opponentIds = Object.keys(serverPlayers).filter(id => id !== socket.id);
-            PLAYER_COUNT_TEXT.innerText = `접속 인원: ${Object.keys(serverPlayers).length}명`;
-
-            // 상대 플레이어를 왼쪽·오른쪽 패널에 번갈아 배치하여 좌우 대칭 균형 유지
-            const leftOpponents = opponentIds.filter((_, idx) => idx % 2 === 0);
-            const rightOpponents = opponentIds.filter((_, idx) => idx % 2 === 1);
-            const perSideCount = Math.max(leftOpponents.length, rightOpponents.length);
-
-            let blockSize = 4;
-            if (perSideCount <= 1) blockSize = 14;
-            else if (perSideCount === 2) blockSize = 10;
-            else if (perSideCount <= 4) blockSize = 8;
-            else if (perSideCount <= 9) blockSize = 6;
-            else if (perSideCount <= 15) blockSize = 4;
-            else blockSize = 3;
-
-            const canvWidth = blockSize * 10;
-            const canvHeight = blockSize * 20;
-
-            renderOpponentPanel(ENEMIES_GRID_LEFT, leftOpponents, serverPlayers, blockSize, canvWidth, canvHeight);
-            renderOpponentPanel(ENEMIES_GRID_RIGHT, rightOpponents, serverPlayers, blockSize, canvWidth, canvHeight);
-        });
 
         function sendBoardUpdate() {
             if (gameMode !== 'MATCH') return;
@@ -925,6 +1264,7 @@
 
             // 실전 대전 중 탈락 시 서버에 알리고 2초 뒤 개인 연습 모드로 자동 전환
             socket.emit('game_over');
+            SoundFX.gameOver();
             gameMode = 'NONE';
             stopGameLoop();
             resetInputState();
@@ -1102,6 +1442,7 @@
                     actionMsg += (actionMsg ? "<br>" : "") + `<span style='font-size:17px; color:#54a0ff;'>${currentCombo} COMBO!</span>`;
                 }
                 if (actionMsg !== "") showActionText(actionMsg);
+                SoundFX.lineClear(clearedLines, isTSpin, currentCombo);
                 currentCombo++;
 
                 if (finalAttack > 0 && myBadgeLevel > 0) {
@@ -1123,6 +1464,7 @@
                 }
                 sendBoardUpdate();
             } else {
+                SoundFX.lock();
                 currentCombo = 0;
                 if (pendingGarbage > 0) { 
                     addGarbageLines(pendingGarbage); 
@@ -1171,6 +1513,7 @@
                     player.rotationIndex = endRot;
                     lastActionWasRotate = true;
                     resetLockDelay();
+                    SoundFX.rotate();
                     return;
                 }
 
@@ -1189,10 +1532,11 @@
             }
             lastActionWasRotate = false; 
             resetLockDelay(); 
+            SoundFX.move();
             return true;
         }
 
-        function playerDrop() {
+        function playerDrop(isManual = false) {
             player.pos.y++;
             if (collide(board, player)) {
                 player.pos.y--;
@@ -1204,6 +1548,7 @@
                 isTouchingGround = false;
                 lockTimer = 0;
                 dropCounter = 0;
+                if (isManual) SoundFX.softDrop();
                 return true;
             }
         }
@@ -1213,11 +1558,13 @@
                 player.pos.y++; 
             } 
             player.pos.y--; 
+            SoundFX.hardDrop();
             lockPiece(); 
         }
 
         function holdPiece() {
             if (!canHold) return;
+            SoundFX.hold();
             if (heldId === 0) {
                 heldId = player.pieceId;
                 resetPlayer();
@@ -1243,7 +1590,7 @@
         }
 
         // ==========================================
-        // 렌더링 (짙은 외곽선 및 고대비 그림자 적용)
+        // 렌더링 (슬림한 다크 외곽선 및 고대비 그림자 적용)
         // ==========================================
         function drawGrid(ctx, w, h) { 
             ctx.strokeStyle = '#252d42'; 
@@ -1255,7 +1602,6 @@
             }
         }
 
-        // 블록 및 그림자 렌더링 (외곽선 두께를 0.09 -> 0.05로 슬림하게 조정)
         function drawMatrix(matrix, offset, targetCtx = ctx, isGhost = false) {
             matrix.forEach((row, y) => {
                 row.forEach((value, x) => {
@@ -1375,7 +1721,7 @@
                 keyTimers.down += deltaTime;
                 const softDropInterval = ARR * 1.5;
                 while (keyTimers.down >= softDropInterval) {
-                    if (playerDrop()) {
+                    if (playerDrop(true)) {
                         player.score += 1;
                         updateScore();
                     }
@@ -1404,7 +1750,7 @@
                 isTouchingGround = false; 
                 dropCounter += deltaTime; 
                 if (dropCounter > currentDropInterval) { 
-                    playerDrop(); 
+                    playerDrop(false); 
                 } 
             }
 
@@ -1423,6 +1769,14 @@
         // 키보드 및 창 포커스 이벤트 리스너
         // ==========================================
         document.addEventListener('keydown', event => {
+            SoundFX.unlock();
+
+            // 닉네임 입력 중이 아닐 때는 언제든 M 키로 음소거 전환 가능
+            if (event.code === 'KeyM' && !event.repeat && document.activeElement !== NICKNAME_INPUT) {
+                SoundFX.toggleMute();
+                return;
+            }
+
             if (gameMode === 'NONE') return;
             
             const preventKeys = [
@@ -1458,7 +1812,7 @@
                 if (!keys.down) { 
                     keys.down = true; 
                     keyTimers.down = 0; 
-                    if (playerDrop()) {
+                    if (playerDrop(true)) {
                         player.score += 1;
                         updateScore();
                     }

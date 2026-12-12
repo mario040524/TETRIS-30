@@ -30,7 +30,7 @@ function createEmptyBoard() {
 }
 
 // ==========================================
-// 타겟팅 및 승패 판정 핵심 로직
+// 타겟팅, 순위 산출 및 승패 판정 핵심 로직
 // ==========================================
 
 /**
@@ -282,6 +282,18 @@ io.on('connection', (socket) => {
         if (target && target.isAlive) {
             target.lastAttackerId = socket.id; // K.O. 판정을 위해 마지막 공격자 기록
             io.to(target.id).emit('receive_garbage', attackLines);
+
+            // 4줄 이상 강력한 공격 시 상단 중앙 전투 로그 전파
+            if (attackLines >= 4) {
+                io.emit('battle_log', {
+                    type: 'HEAVY_ATTACK',
+                    attacker: me.nickname,
+                    attackerId: socket.id,
+                    target: target.nickname,
+                    targetId: target.id,
+                    lines: attackLines
+                });
+            }
         }
     });
 
@@ -293,11 +305,26 @@ io.on('connection', (socket) => {
         me.isAlive = false;
         console.log(`[탈락] ${me.nickname}`);
 
-        // 나에게 마지막으로 공격을 보낸 사람이 존재하면 K.O. 점수 부여
+        // 나에게 마지막으로 공격을 보낸 사람이 존재하면 K.O. 점수 부여 및 전투 로그 전송
         if (me.lastAttackerId && players[me.lastAttackerId] && me.lastAttackerId !== socket.id) {
             const killer = players[me.lastAttackerId];
             killer.koCount += 1;
             io.to(killer.id).emit('ko_earned', killer.koCount);
+
+            io.emit('battle_log', {
+                type: 'KO',
+                killer: killer.nickname,
+                killerId: killer.id,
+                victim: me.nickname,
+                victimId: socket.id,
+                koCount: killer.koCount
+            });
+        } else {
+            io.emit('battle_log', {
+                type: 'ELIMINATED',
+                victim: me.nickname,
+                victimId: socket.id
+            });
         }
 
         // 탈락 순위 기록
@@ -317,6 +344,11 @@ io.on('connection', (socket) => {
             console.log(`[퇴장] ${leavingPlayer.nickname} (${socket.id})`);
             if (gameState === 'PLAYING' && leavingPlayer.isAlive && leavingPlayer.inMatch) {
                 recordElimination(socket.id, leavingPlayer);
+                io.emit('battle_log', {
+                    type: 'ELIMINATED',
+                    victim: leavingPlayer.nickname,
+                    victimId: socket.id
+                });
             }
             delete players[socket.id];
         }
